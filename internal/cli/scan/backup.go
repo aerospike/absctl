@@ -195,7 +195,11 @@ func newBackupHelpFunction(
 		encryptionFlagSet.PrintDefaults()
 
 		// Print section: Secret Agent Flags
-		fmt.Println(flags.SectionTextSecretAgentBackup)
+		fmt.Println(flags.SecretAgentSection{
+			Command: UseBackup,
+			Listed:  []*pflag.FlagSet{aerospikeFlagSet, encryptionFlagSet},
+			Storage: []*pflag.FlagSet{awsFlagSet, gcpFlagSet, azureFlagSet},
+		}.Text())
 		secretAgentFlagSet.PrintDefaults()
 
 		// Print section: Local Flags
@@ -203,15 +207,15 @@ func newBackupHelpFunction(
 		localFlagSet.PrintDefaults()
 
 		// Print section: AWS Flags
-		fmt.Println(flags.SectionTextAWS)
+		fmt.Println(flags.WithSecretFlags(flags.SectionTextAWS, awsFlagSet))
 		awsFlagSet.PrintDefaults()
 
 		// Print section: GCP Flags
-		fmt.Println(flags.SectionTextGCP)
+		fmt.Println(flags.WithSecretFlags(flags.SectionTextGCP, gcpFlagSet))
 		gcpFlagSet.PrintDefaults()
 
 		// Print section: Azure Flags
-		fmt.Println(flags.SectionTextAzure)
+		fmt.Println(flags.WithSecretFlags(flags.SectionTextAzure, azureFlagSet))
 		azureFlagSet.PrintDefaults()
 	}
 }

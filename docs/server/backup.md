@@ -116,7 +116,9 @@ AWS Storage Flags:
 For S3, the storage bucket name must be set with the --s3-bucket-name flag.
 --directory path will only contain the folder name.
 --s3-endpoint-override is used for MinIO storage instead of AWS.
-Any AWS parameter can be retrieved from Secret Agent.
+With a Secret Agent configured, the values of these flags can be fetched from it:
+--s3-bucket-name, --s3-region, --s3-profile, --s3-endpoint-override, --s3-access-key-id,
+--s3-secret-access-key.
       --s3-bucket-name string         Existing S3 bucket name
       --s3-region string              The S3 region that the bucket(s) exist in. Required.
       --s3-profile string             The S3 profile to use for credentials.
@@ -132,11 +134,14 @@ Any AWS parameter can be retrieved from Secret Agent.
 Secret Agent Flags:
 Options pertaining to the Aerospike Secret Agent.
 See documentation here: https://aerospike.com/docs/tools/secret-agent.
-The Aerospike connection flags (--host, --port, --user, --password, --tls-name, --tls-cafile,
---tls-capath, --tls-certfile, --tls-keyfile, --tls-keyfile-password, --tls-protocols)
-and all the cloud configuration parameters can be fetched from the Aerospike Secret Agent.
+The values of these flags can be fetched from the Aerospike Secret Agent:
+--host, --port, --user, --password, --tls-name, --tls-cafile, --tls-capath, --tls-certfile,
+--tls-keyfile, --tls-keyfile-password, --tls-protocols.
+Every storage section names the flags of the section that can be fetched too.
+The --tls-* flags among them are used, and their secrets fetched, only with --tls-enable.
+A 'secrets:' value is an error when no Secret Agent is configured with --sa-address.
 To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'
-Example: absctl snapshot-backup --azure-account-name secrets:resource1:azaccount
+Example: absctl snapshot-backup start --s3-secret-access-key secrets:resource1:s3secret
       --sa-connection-type string   Secret Agent connection type. Supported types: TCP, UNIX. (default "TCP")
       --sa-address string           Secret Agent host for TCP connection or socket file path for UDS connection.
       --sa-port int                 Secret Agent port (only for TCP connection).
@@ -178,7 +183,9 @@ AWS Storage Flags:
 For S3, the storage bucket name must be set with the --s3-bucket-name flag.
 --directory path will only contain the folder name.
 --s3-endpoint-override is used for MinIO storage instead of AWS.
-Any AWS parameter can be retrieved from Secret Agent.
+With a Secret Agent configured, the values of these flags can be fetched from it:
+--s3-bucket-name, --s3-region, --s3-profile, --s3-endpoint-override, --s3-access-key-id,
+--s3-secret-access-key.
       --s3-bucket-name string         Existing S3 bucket name
       --s3-region string              The S3 region that the bucket(s) exist in.
       --s3-profile string             The S3 profile to use for credentials.
@@ -200,6 +207,27 @@ Any AWS parameter can be retrieved from Secret Agent.
                                       The timeout includes connection time, any redirects, and reading the response body.
                                       0 means no limit.
                                       Used locally by absctl only, it is not sent to the server. (default 600000)
+
+Secret Agent Flags:
+Options pertaining to the Aerospike Secret Agent.
+See documentation here: https://aerospike.com/docs/tools/secret-agent.
+Every storage section names the flags whose values can be fetched from the
+Aerospike Secret Agent.
+A 'secrets:' value is an error when no Secret Agent is configured with --sa-address.
+To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'
+Example: absctl snapshot-backup list --s3-secret-access-key secrets:resource1:s3secret
+      --sa-connection-type string   Secret Agent connection type. Supported types: TCP, UNIX. (default "TCP")
+      --sa-address string           Secret Agent host for TCP connection or socket file path for UDS connection.
+      --sa-port int                 Secret Agent port (only for TCP connection).
+      --sa-timeout int              Secret Agent request timeout in milliseconds. It bounds the whole request,
+                                    from connecting to receiving the response. (default 10000)
+      --sa-ca-file string           Path to ca file for encrypted connections.
+      --sa-tls-name string          TLS name (SNI) for encrypted connections.
+      --sa-cert-file string         Path to a client certificate file for mutual TLS authentication.
+                                    Requires --sa-key-file and --sa-ca-file.
+      --sa-key-file string          Path to a client private key file for mutual TLS authentication.
+                                    Requires --sa-cert-file and --sa-ca-file.
+      --sa-is-base64                Whether Secret Agent responses are Base64 encoded.
 ```
 
 ## progress
@@ -273,7 +301,9 @@ AWS Storage Flags:
 For S3, the storage bucket name must be set with the --s3-bucket-name flag.
 --directory path will only contain the folder name.
 --s3-endpoint-override is used for MinIO storage instead of AWS.
-Any AWS parameter can be retrieved from Secret Agent.
+With a Secret Agent configured, the values of these flags can be fetched from it:
+--s3-bucket-name, --s3-region, --s3-profile, --s3-endpoint-override, --s3-access-key-id,
+--s3-secret-access-key.
       --s3-bucket-name string         Existing S3 bucket name
       --s3-region string              The S3 region that the bucket(s) exist in.
       --s3-profile string             The S3 profile to use for credentials.
@@ -295,11 +325,14 @@ Any AWS parameter can be retrieved from Secret Agent.
 Secret Agent Flags:
 Options pertaining to the Aerospike Secret Agent.
 See documentation here: https://aerospike.com/docs/tools/secret-agent.
-The Aerospike connection flags (--host, --port, --user, --password, --tls-name, --tls-cafile,
---tls-capath, --tls-certfile, --tls-keyfile, --tls-keyfile-password, --tls-protocols)
-and all the cloud configuration parameters can be fetched from the Aerospike Secret Agent.
+The values of these flags can be fetched from the Aerospike Secret Agent:
+--host, --port, --user, --password, --tls-name, --tls-cafile, --tls-capath, --tls-certfile,
+--tls-keyfile, --tls-keyfile-password, --tls-protocols.
+Every storage section names the flags of the section that can be fetched too.
+The --tls-* flags among them are used, and their secrets fetched, only with --tls-enable.
+A 'secrets:' value is an error when no Secret Agent is configured with --sa-address.
 To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'
-Example: absctl snapshot-backup --azure-account-name secrets:resource1:azaccount
+Example: absctl snapshot-backup progress --s3-secret-access-key secrets:resource1:s3secret
       --sa-connection-type string   Secret Agent connection type. Supported types: TCP, UNIX. (default "TCP")
       --sa-address string           Secret Agent host for TCP connection or socket file path for UDS connection.
       --sa-port int                 Secret Agent port (only for TCP connection).
@@ -346,7 +379,9 @@ AWS Storage Flags:
 For S3, the storage bucket name must be set with the --s3-bucket-name flag.
 --directory path will only contain the folder name.
 --s3-endpoint-override is used for MinIO storage instead of AWS.
-Any AWS parameter can be retrieved from Secret Agent.
+With a Secret Agent configured, the values of these flags can be fetched from it:
+--s3-bucket-name, --s3-region, --s3-profile, --s3-endpoint-override, --s3-access-key-id,
+--s3-secret-access-key.
       --s3-bucket-name string         Existing S3 bucket name
       --s3-region string              The S3 region that the bucket(s) exist in.
       --s3-profile string             The S3 profile to use for credentials.
@@ -368,6 +403,27 @@ Any AWS parameter can be retrieved from Secret Agent.
                                       The timeout includes connection time, any redirects, and reading the response body.
                                       0 means no limit.
                                       Used locally by absctl only, it is not sent to the server. (default 600000)
+
+Secret Agent Flags:
+Options pertaining to the Aerospike Secret Agent.
+See documentation here: https://aerospike.com/docs/tools/secret-agent.
+Every storage section names the flags whose values can be fetched from the
+Aerospike Secret Agent.
+A 'secrets:' value is an error when no Secret Agent is configured with --sa-address.
+To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'
+Example: absctl snapshot-backup validate --s3-secret-access-key secrets:resource1:s3secret
+      --sa-connection-type string   Secret Agent connection type. Supported types: TCP, UNIX. (default "TCP")
+      --sa-address string           Secret Agent host for TCP connection or socket file path for UDS connection.
+      --sa-port int                 Secret Agent port (only for TCP connection).
+      --sa-timeout int              Secret Agent request timeout in milliseconds. It bounds the whole request,
+                                    from connecting to receiving the response. (default 10000)
+      --sa-ca-file string           Path to ca file for encrypted connections.
+      --sa-tls-name string          TLS name (SNI) for encrypted connections.
+      --sa-cert-file string         Path to a client certificate file for mutual TLS authentication.
+                                    Requires --sa-key-file and --sa-ca-file.
+      --sa-key-file string          Path to a client private key file for mutual TLS authentication.
+                                    Requires --sa-cert-file and --sa-ca-file.
+      --sa-is-base64                Whether Secret Agent responses are Base64 encoded.
 ```
 
 ## abort
@@ -441,11 +497,13 @@ Backup Flags:
 Secret Agent Flags:
 Options pertaining to the Aerospike Secret Agent.
 See documentation here: https://aerospike.com/docs/tools/secret-agent.
-The Aerospike connection flags (--host, --port, --user, --password, --tls-name, --tls-cafile,
---tls-capath, --tls-certfile, --tls-keyfile, --tls-keyfile-password, --tls-protocols)
-and all the cloud configuration parameters can be fetched from the Aerospike Secret Agent.
+The values of these flags can be fetched from the Aerospike Secret Agent:
+--host, --port, --user, --password, --tls-name, --tls-cafile, --tls-capath, --tls-certfile,
+--tls-keyfile, --tls-keyfile-password, --tls-protocols.
+The --tls-* flags among them are used, and their secrets fetched, only with --tls-enable.
+A 'secrets:' value is an error when no Secret Agent is configured with --sa-address.
 To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'
-Example: absctl snapshot-backup --azure-account-name secrets:resource1:azaccount
+Example: absctl snapshot-backup abort --password secrets:resource1:password
       --sa-connection-type string   Secret Agent connection type. Supported types: TCP, UNIX. (default "TCP")
       --sa-address string           Secret Agent host for TCP connection or socket file path for UDS connection.
       --sa-port int                 Secret Agent port (only for TCP connection).

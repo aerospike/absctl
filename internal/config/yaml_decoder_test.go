@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/aerospike/absctl/internal/config/dto"
+	"github.com/aerospike/absctl/internal/secrets"
 	infomodels "github.com/aerospike/backup-go/pkg/asinfo/models"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1050,6 +1051,61 @@ restore:
 			}
 
 			require.NoError(t, err)
+		})
+	}
+}
+
+// TestDecodeServiceConfig_SecretWithoutAgent checks that every configuration file
+// resolves its Secret Agent references when it is decoded: a reference with no
+// Secret Agent section is rejected instead of being passed on as text.
+func TestDecodeServiceConfig_SecretWithoutAgent(t *testing.T) {
+	t.Parallel()
+
+	const referenceYAML = "cluster:\n  user: secrets:resource:key\n"
+
+	tests := []struct {
+		name string
+		give func(ctx context.Context, filename string) error
+	}{
+		{
+			name: "backup",
+			give: func(ctx context.Context, filename string) error {
+				_, err := DecodeBackupServiceConfig(ctx, filename)
+				return err
+			},
+		},
+		{
+			name: "restore",
+			give: func(ctx context.Context, filename string) error {
+				_, err := DecodeRestoreServiceConfig(ctx, filename)
+				return err
+			},
+		},
+		{
+			name: "snapshot-backup",
+			give: func(ctx context.Context, filename string) error {
+				_, err := DecodeServerBackupServiceConfig(ctx, filename, ServerBackupCommandStart)
+				return err
+			},
+		},
+		{
+			name: "snapshot-restore",
+			give: func(ctx context.Context, filename string) error {
+				_, err := DecodeServerRestoreServiceConfig(ctx, filename, ServerRestoreCommandStart)
+				return err
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			filename := createTempFile(t, "secret_without_agent.yaml", referenceYAML)
+
+			err := tt.give(t.Context(), filename)
+			require.ErrorIs(t, err, secrets.ErrNoSecretAgent)
+			assert.ErrorContains(t, err, "cluster.user")
 		})
 	}
 }

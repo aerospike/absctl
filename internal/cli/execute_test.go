@@ -132,8 +132,9 @@ type executeCase struct {
 type snapshotGroup struct {
 	name  string
 	usage string
-	// clusterSubcommands connect to the cluster and so have Secret Agent flags;
-	// storageSubcommands only read object storage and have none.
+	// clusterSubcommands connect to the cluster and so have the Aerospike connection
+	// flags; storageSubcommands only read object storage: they have the Secret Agent
+	// flags for the storage credentials, but no connection flags.
 	clusterSubcommands []string
 	storageSubcommands []string
 	// abortSection is a valid config section for the abort subcommand.

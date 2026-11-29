@@ -20,11 +20,10 @@ import (
 
 	appflags "github.com/aerospike/absctl/internal/flags"
 	"github.com/aerospike/absctl/internal/models"
+	"github.com/aerospike/absctl/internal/secrets"
 	"github.com/aerospike/tools-common-go/client"
 	"github.com/aerospike/tools-common-go/flags"
 )
-
-const pemHeader = "-----BEGIN"
 
 // App represents the application-level configuration parsed from a YAML file.
 type App struct {
@@ -184,7 +183,7 @@ func (c *Cluster) applyAuthAndUser(f *flags.AerospikeFlags) error {
 	}
 
 	if c.Password != nil && *c.Password != "" {
-		if err := f.Password.Set(*c.Password); err != nil {
+		if err := secrets.SetLiteralPassword(&f.Password, *c.Password); err != nil {
 			return fmt.Errorf("failed to set password: %w", err)
 		}
 	}
@@ -218,7 +217,7 @@ func (c *Cluster) applyTLS(f *flags.AerospikeFlags) error {
 
 	// CA file
 	if c.TLS.CaFile != nil && *c.TLS.CaFile != "" {
-		if err := setCertFlag(&f.TLSRootCAFile, *c.TLS.CaFile); err != nil {
+		if err := secrets.SetCert(&f.TLSRootCAFile, *c.TLS.CaFile); err != nil {
 			return fmt.Errorf("failed to set tls root ca file: %w", err)
 		}
 	}
@@ -232,21 +231,21 @@ func (c *Cluster) applyTLS(f *flags.AerospikeFlags) error {
 
 	// Cert file
 	if c.TLS.CertFile != nil && *c.TLS.CertFile != "" {
-		if err := setCertFlag(&f.TLSCertFile, *c.TLS.CertFile); err != nil {
+		if err := secrets.SetCert(&f.TLSCertFile, *c.TLS.CertFile); err != nil {
 			return fmt.Errorf("failed to set tls cert file: %w", err)
 		}
 	}
 
 	// Key file
 	if c.TLS.KeyFile != nil && *c.TLS.KeyFile != "" {
-		if err := setCertFlag(&f.TLSKeyFile, *c.TLS.KeyFile); err != nil {
+		if err := secrets.SetCert(&f.TLSKeyFile, *c.TLS.KeyFile); err != nil {
 			return fmt.Errorf("failed to set tls key file: %w", err)
 		}
 	}
 
 	// Key password
 	if c.TLS.KeyFilePassword != nil && *c.TLS.KeyFilePassword != "" {
-		if err := f.TLSKeyFilePass.Set(*c.TLS.KeyFilePassword); err != nil {
+		if err := secrets.SetLiteralPassword(&f.TLSKeyFilePass, *c.TLS.KeyFilePassword); err != nil {
 			return fmt.Errorf("failed to set tls key file password: %w", err)
 		}
 	}
@@ -390,19 +389,6 @@ func defaultAwsS3Common() AwsS3Common {
 		EndpointOverride: new(models.DefaultS3Endpoint),
 		AccessKeyID:      new(models.DefaultS3AccessKeyID),
 		SecretAccessKey:  new(models.DefaultS3SecretAccessKey),
-	}
-}
-
-// secretableFields returns the string fields that may hold secret agent
-// references (secrets:resource:key).
-func (a *AwsS3Common) secretableFields() []*string {
-	if a == nil {
-		return nil
-	}
-
-	return []*string{
-		a.BucketName, a.Region, a.Profile,
-		a.EndpointOverride, a.AccessKeyID, a.SecretAccessKey,
 	}
 }
 
@@ -705,18 +691,6 @@ func (l *Local) ToModelLocal() *models.Local {
 	return &models.Local{
 		BufferSize: l.BufferSize,
 	}
-}
-
-// setCertFlag sets a CertFlag value. If the value contains PEM content
-// (e.g. resolved from a secret agent), it assigns the bytes directly.
-// Otherwise it delegates to CertFlag.Set() which reads from file.
-func setCertFlag(flag *flags.CertFlag, val string) error {
-	if strings.Contains(val, pemHeader) {
-		*flag = flags.CertFlag(val)
-		return nil
-	}
-
-	return flag.Set(val)
 }
 
 func derefInt(p *int) int {
