@@ -33,8 +33,13 @@ func newSampleValidationReport() *sModels.ValidationReport {
 		TotalSegments:   1000,
 		CheckedSegments: 100,
 		ValidSegments:   100,
-		TotalRecords:    4200,
-		TotalBytes:      5000000,
+
+		BaseRoundRecords:        3000,
+		IncrementalRoundRecords: 1000,
+		UnclassifiedRecords:     150,
+		ChangeStreamRecords:     50,
+		TotalRecords:            4200,
+		TotalBytes:              5000000,
 	}
 }
 
@@ -53,7 +58,13 @@ func TestPrintServerValidationReport(t *testing.T) {
 	assert.Contains(t, output, "Checked Segments")
 	assert.Contains(t, output, "Valid Segments")
 	assert.Contains(t, output, "Unreadable Segments")
-	assert.Contains(t, output, "Records Read")
+	assert.Contains(t, output, "Records Read Base")
+	assert.Contains(t, output, "3000")
+	assert.Contains(t, output, "Records Read Incremental")
+	assert.Contains(t, output, "Records Read Unclassified")
+	assert.Contains(t, output, "150")
+	assert.Contains(t, output, "Records Read Change Stream")
+	assert.Contains(t, output, "Records Read Total")
 	assert.Contains(t, output, "4200")
 	assert.Contains(t, output, "Bytes Parsed")
 	assert.Contains(t, output, "5000000")
@@ -131,7 +142,11 @@ func TestLogServerValidationReport(t *testing.T) {
 	assert.Contains(t, logOutput, "total-segments=1000")
 	assert.Contains(t, logOutput, "checked-segments=100")
 	assert.Contains(t, logOutput, "valid-segments=100")
-	assert.Contains(t, logOutput, "records-read=4200")
+	assert.Contains(t, logOutput, "records-read-base=3000")
+	assert.Contains(t, logOutput, "records-read-incremental=1000")
+	assert.Contains(t, logOutput, "records-read-unclassified=150")
+	assert.Contains(t, logOutput, "records-read-change-stream=50")
+	assert.Contains(t, logOutput, "records-read-total=4200")
 	assert.Contains(t, logOutput, "bytes-parsed=5000000")
 	assert.NotContains(t, logOutput, "unreadable segment")
 }
@@ -351,31 +366,35 @@ func TestServerValidationReportFieldsAgree(t *testing.T) {
 	// Printed label paired with the log attribute that must carry the same
 	// field of the report.
 	fields := map[string]string{
-		"Backup ID":               "backup-id",
-		"Total Segments":          "total-segments",
-		"Checked Segments":        "checked-segments",
-		"Valid Segments":          "valid-segments",
-		"Unreadable Segments":     "unreadable-segments",
-		"Records Read":            "records-read",
-		"Bytes Parsed":            "bytes-parsed",
-		"Total Manifests":         "total-manifests",
-		"Checked Manifests":       "checked-manifests",
-		"Checked Segment Records": "checked-segment-records",
-		"Missing Segments":        "missing-segments",
-		"Unrecorded Segments":     "unrecorded-segments",
-		"Manifest Problems":       "manifest-problems",
-		"Superseded Manifests":    "superseded-manifests",
-		"Empty Namespaces":        "empty-namespaces",
-		"Commit Record":           "commit-record",
-		"Commit State":            "commit-state",
-		"Backup Status":           "backup-status",
-		"Backup Policy":           "backup-policy",
-		"Achieved Consistency":    "achieved-consistency",
-		"Fallback Reason":         "fallback-reason",
-		"Backup Namespace":        "backup-namespace",
-		"Backup Type":             "backup-type",
-		"Validated For Restore":   "validated-for-restore",
-		"Change Stream Skipped":   "change-stream-skipped",
+		"Backup ID":                  "backup-id",
+		"Total Segments":             "total-segments",
+		"Checked Segments":           "checked-segments",
+		"Valid Segments":             "valid-segments",
+		"Unreadable Segments":        "unreadable-segments",
+		"Records Read Base":          "records-read-base",
+		"Records Read Incremental":   "records-read-incremental",
+		"Records Read Unclassified":  "records-read-unclassified",
+		"Records Read Change Stream": "records-read-change-stream",
+		"Records Read Total":         "records-read-total",
+		"Bytes Parsed":               "bytes-parsed",
+		"Total Manifests":            "total-manifests",
+		"Checked Manifests":          "checked-manifests",
+		"Checked Segment Records":    "checked-segment-records",
+		"Missing Segments":           "missing-segments",
+		"Unrecorded Segments":        "unrecorded-segments",
+		"Manifest Problems":          "manifest-problems",
+		"Superseded Manifests":       "superseded-manifests",
+		"Empty Namespaces":           "empty-namespaces",
+		"Commit Record":              "commit-record",
+		"Commit State":               "commit-state",
+		"Backup Status":              "backup-status",
+		"Backup Policy":              "backup-policy",
+		"Achieved Consistency":       "achieved-consistency",
+		"Fallback Reason":            "fallback-reason",
+		"Backup Namespace":           "backup-namespace",
+		"Backup Type":                "backup-type",
+		"Validated For Restore":      "validated-for-restore",
+		"Change Stream Skipped":      "change-stream-skipped",
 	}
 
 	for label, attr := range fields {

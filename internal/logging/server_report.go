@@ -58,7 +58,11 @@ func printServerValidationReport(r *sModels.ValidationReport) {
 	printMetric("Checked Segments", r.CheckedSegments)
 	printMetric("Valid Segments", r.ValidSegments)
 	printMetric("Unreadable Segments", r.InvalidSegments)
-	printMetric("Records Read", r.TotalRecords)
+	printMetric("Records Read Base", r.BaseRoundRecords)
+	printMetric("Records Read Incremental", r.IncrementalRoundRecords)
+	printMetric("Records Read Unclassified", r.UnclassifiedRecords)
+	printMetric("Records Read Change Stream", r.ChangeStreamRecords)
+	printMetric("Records Read Total", r.TotalRecords)
 	printMetric("Bytes Parsed", r.TotalBytes)
 	printToOutWriter("")
 
@@ -212,7 +216,11 @@ func logServerValidationReport(r *sModels.ValidationReport, logger *slog.Logger)
 		slog.Int64("checked-segments", r.CheckedSegments),
 		slog.Int64("valid-segments", r.ValidSegments),
 		slog.Int64("unreadable-segments", r.InvalidSegments),
-		slog.Int64("records-read", r.TotalRecords),
+		slog.Int64("records-read-base", r.BaseRoundRecords),
+		slog.Int64("records-read-incremental", r.IncrementalRoundRecords),
+		slog.Int64("records-read-unclassified", r.UnclassifiedRecords),
+		slog.Int64("records-read-change-stream", r.ChangeStreamRecords),
+		slog.Int64("records-read-total", r.TotalRecords),
 		slog.Int64("bytes-parsed", r.TotalBytes),
 		slog.String("commit-record", r.Commit.Path),
 		slog.String("commit-state", r.Commit.State),
