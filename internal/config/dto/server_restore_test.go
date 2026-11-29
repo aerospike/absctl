@@ -229,17 +229,6 @@ func TestServerRestoreToModelsNullFallsBackToDefaults(t *testing.T) {
 	assert.Nil(t, start.ApplyMetadataLast)
 }
 
-func TestServerRestoreLoadSecretsNoAgent(t *testing.T) {
-	t.Parallel()
-
-	restore := DefaultServerRestore()
-	reference := "secrets:resource:key"
-	restore.Cluster.Password = &reference
-
-	require.NoError(t, restore.LoadSecrets(t.Context()))
-	assert.Equal(t, "secrets:resource:key", derefString(restore.Cluster.Password))
-}
-
 func TestSnapshotRestoreS3ToModelSnapshotS3(t *testing.T) {
 	t.Parallel()
 

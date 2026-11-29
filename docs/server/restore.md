@@ -122,7 +122,9 @@ AWS Storage Flags:
 For S3, the storage bucket name must be set with the --s3-bucket-name flag.
 --directory path will only contain the folder name.
 --s3-endpoint-override is used for MinIO storage instead of AWS.
-Any AWS parameter can be retrieved from Secret Agent.
+With a Secret Agent configured, the values of these flags can be fetched from it:
+--s3-bucket-name, --s3-region, --s3-profile, --s3-endpoint-override, --s3-access-key-id,
+--s3-secret-access-key.
       --s3-bucket-name string         Existing S3 bucket name
       --s3-region string              The S3 region that the bucket(s) exist in. Required.
       --s3-profile string             The S3 profile to use for credentials.
@@ -136,11 +138,14 @@ Any AWS parameter can be retrieved from Secret Agent.
 Secret Agent Flags:
 Options pertaining to the Aerospike Secret Agent.
 See documentation here: https://aerospike.com/docs/tools/secret-agent.
-The Aerospike connection flags (--host, --port, --user, --password, --tls-name, --tls-cafile,
---tls-capath, --tls-certfile, --tls-keyfile, --tls-keyfile-password, --tls-protocols)
-and all the cloud configuration parameters can be fetched from the Aerospike Secret Agent.
+The values of these flags can be fetched from the Aerospike Secret Agent:
+--host, --port, --user, --password, --tls-name, --tls-cafile, --tls-capath, --tls-certfile,
+--tls-keyfile, --tls-keyfile-password, --tls-protocols.
+Every storage section names the flags of the section that can be fetched too.
+The --tls-* flags among them are used, and their secrets fetched, only with --tls-enable.
+A 'secrets:' value is an error when no Secret Agent is configured with --sa-address.
 To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'
-Example: absctl snapshot-restore --azure-account-name secrets:resource1:azaccount
+Example: absctl snapshot-restore start --s3-secret-access-key secrets:resource1:s3secret
       --sa-connection-type string   Secret Agent connection type. Supported types: TCP, UNIX. (default "TCP")
       --sa-address string           Secret Agent host for TCP connection or socket file path for UDS connection.
       --sa-port int                 Secret Agent port (only for TCP connection).
@@ -226,11 +231,13 @@ Restore Flags:
 Secret Agent Flags:
 Options pertaining to the Aerospike Secret Agent.
 See documentation here: https://aerospike.com/docs/tools/secret-agent.
-The Aerospike connection flags (--host, --port, --user, --password, --tls-name, --tls-cafile,
---tls-capath, --tls-certfile, --tls-keyfile, --tls-keyfile-password, --tls-protocols)
-and all the cloud configuration parameters can be fetched from the Aerospike Secret Agent.
+The values of these flags can be fetched from the Aerospike Secret Agent:
+--host, --port, --user, --password, --tls-name, --tls-cafile, --tls-capath, --tls-certfile,
+--tls-keyfile, --tls-keyfile-password, --tls-protocols.
+The --tls-* flags among them are used, and their secrets fetched, only with --tls-enable.
+A 'secrets:' value is an error when no Secret Agent is configured with --sa-address.
 To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'
-Example: absctl snapshot-restore --azure-account-name secrets:resource1:azaccount
+Example: absctl snapshot-restore progress --password secrets:resource1:password
       --sa-connection-type string   Secret Agent connection type. Supported types: TCP, UNIX. (default "TCP")
       --sa-address string           Secret Agent host for TCP connection or socket file path for UDS connection.
       --sa-port int                 Secret Agent port (only for TCP connection).
@@ -321,11 +328,13 @@ Restore Flags:
 Secret Agent Flags:
 Options pertaining to the Aerospike Secret Agent.
 See documentation here: https://aerospike.com/docs/tools/secret-agent.
-The Aerospike connection flags (--host, --port, --user, --password, --tls-name, --tls-cafile,
---tls-capath, --tls-certfile, --tls-keyfile, --tls-keyfile-password, --tls-protocols)
-and all the cloud configuration parameters can be fetched from the Aerospike Secret Agent.
+The values of these flags can be fetched from the Aerospike Secret Agent:
+--host, --port, --user, --password, --tls-name, --tls-cafile, --tls-capath, --tls-certfile,
+--tls-keyfile, --tls-keyfile-password, --tls-protocols.
+The --tls-* flags among them are used, and their secrets fetched, only with --tls-enable.
+A 'secrets:' value is an error when no Secret Agent is configured with --sa-address.
 To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'
-Example: absctl snapshot-restore --azure-account-name secrets:resource1:azaccount
+Example: absctl snapshot-restore abort --password secrets:resource1:password
       --sa-connection-type string   Secret Agent connection type. Supported types: TCP, UNIX. (default "TCP")
       --sa-address string           Secret Agent host for TCP connection or socket file path for UDS connection.
       --sa-port int                 Secret Agent port (only for TCP connection).
@@ -422,11 +431,13 @@ Restore Flags:
 Secret Agent Flags:
 Options pertaining to the Aerospike Secret Agent.
 See documentation here: https://aerospike.com/docs/tools/secret-agent.
-The Aerospike connection flags (--host, --port, --user, --password, --tls-name, --tls-cafile,
---tls-capath, --tls-certfile, --tls-keyfile, --tls-keyfile-password, --tls-protocols)
-and all the cloud configuration parameters can be fetched from the Aerospike Secret Agent.
+The values of these flags can be fetched from the Aerospike Secret Agent:
+--host, --port, --user, --password, --tls-name, --tls-cafile, --tls-capath, --tls-certfile,
+--tls-keyfile, --tls-keyfile-password, --tls-protocols.
+The --tls-* flags among them are used, and their secrets fetched, only with --tls-enable.
+A 'secrets:' value is an error when no Secret Agent is configured with --sa-address.
 To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'
-Example: absctl snapshot-restore --azure-account-name secrets:resource1:azaccount
+Example: absctl snapshot-restore open --password secrets:resource1:password
       --sa-connection-type string   Secret Agent connection type. Supported types: TCP, UNIX. (default "TCP")
       --sa-address string           Secret Agent host for TCP connection or socket file path for UDS connection.
       --sa-port int                 Secret Agent port (only for TCP connection).
@@ -516,11 +527,13 @@ Restore Flags:
 Secret Agent Flags:
 Options pertaining to the Aerospike Secret Agent.
 See documentation here: https://aerospike.com/docs/tools/secret-agent.
-The Aerospike connection flags (--host, --port, --user, --password, --tls-name, --tls-cafile,
---tls-capath, --tls-certfile, --tls-keyfile, --tls-keyfile-password, --tls-protocols)
-and all the cloud configuration parameters can be fetched from the Aerospike Secret Agent.
+The values of these flags can be fetched from the Aerospike Secret Agent:
+--host, --port, --user, --password, --tls-name, --tls-cafile, --tls-capath, --tls-certfile,
+--tls-keyfile, --tls-keyfile-password, --tls-protocols.
+The --tls-* flags among them are used, and their secrets fetched, only with --tls-enable.
+A 'secrets:' value is an error when no Secret Agent is configured with --sa-address.
 To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'
-Example: absctl snapshot-restore --azure-account-name secrets:resource1:azaccount
+Example: absctl snapshot-restore clear-storage --password secrets:resource1:password
       --sa-connection-type string   Secret Agent connection type. Supported types: TCP, UNIX. (default "TCP")
       --sa-address string           Secret Agent host for TCP connection or socket file path for UDS connection.
       --sa-port int                 Secret Agent port (only for TCP connection).

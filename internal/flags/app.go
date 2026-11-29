@@ -15,13 +15,11 @@
 package flags
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
 	"github.com/aerospike/absctl/internal/models"
-	"github.com/aerospike/backup-go"
-	"github.com/aerospike/tools-common-go/secretagent"
+	"github.com/aerospike/absctl/internal/secrets"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -34,6 +32,14 @@ const (
 	FlagVersion = "version"
 	// FlagHelp is the name of the flag that prints help.
 	FlagHelp = "help"
+)
+
+const (
+	// flagTLSEnable is the name of the tools-common-go flag that enables TLS for the
+	// Aerospike connection.
+	flagTLSEnable = "tls-enable"
+	// boolFlagTrue is the text of a boolean flag that is set.
+	boolFlagTrue = "true"
 )
 
 // ConfigCompatibleFlags returns the names of the flags that may be combined with
@@ -100,67 +106,105 @@ func (f *App) GetApp() *models.App {
 	return &f.App
 }
 
-// PreRun contains logic that is executed right after flag parsing.
-// Is used in backup/restore to preload secrets from SecretAgent for external libs.
+// PreRun contains logic that is executed right after flag parsing: it resolves the
+// Secret Agent references of the flags listed in secrets.Fields and reports the
+// errors that the password flags kept back during flag parsing (see
+// deferredPasswordValue).
 func (f *App) PreRun(cmd *cobra.Command, sa *models.SecretAgent) error {
-	flagsToPreload := []string{
-		// Aerospike connection flags.
-		flagHost, flagPort, flagUser,
-		flagPassword, flagTLSName, flagTLSCaFile,
-		flagTLSCapath, flagTLSCertFile, flagTLSKeyFile,
-		flagTLSKeyFilePassword, flagTLSProtocols,
-		// Encryption flags.
-		flagEncryptKeyFile, flagEncryptKeyEnv,
-		// AWS Flags
-		flagS3BucketName, flagS3Region, flagS3Profile,
-		flagS3Endpoint, flagS3AccessKeyID, flagS3SecretAccessKey,
-		flagS3StorageClass, flagS3AccessTier,
-		// Azure Flags
-		flagAzureAccountName, flagAzureAccountKey, flagAzureTenantID,
-		flagAzureClientID, flagAzureClientSecret, flagAzureEndpoint,
-		flagAzureContainerName, flagAzureAccessTier,
-		// GCP Flags
-		flagGcpKeyPath, flagGcpBucketName, flagGcpEndpoint,
-	}
-
 	fs := cmd.Flags()
-	// Preload secret agent config, not to load it every time.
-	saCfg := sa.Config()
 
-	for _, flag := range flagsToPreload {
-		if err := parseValueWithSecretAgent(cmd.Context(), fs, saCfg, flag); err != nil {
-			return err
-		}
+	err := secrets.Resolve(cmd.Context(), sa.Config(), func(field secrets.Field) secrets.Target {
+		return newFlagTarget(fs, field)
+	})
+	if err != nil {
+		return err
 	}
 
-	return nil
+	return deferredFlagErrors(fs)
 }
 
-func parseValueWithSecretAgent(ctx context.Context, fs *pflag.FlagSet, saCfg *backup.SecretAgentConfig, name string,
-) error {
-	flag := fs.Lookup(name)
-	// Skip unset flags.
+// flagTarget adapts a flag to secrets.Target.
+type flagTarget struct {
+	flag *pflag.Flag
+}
+
+// newFlagTarget returns the target of a secret-capable field on the command line,
+// or nil when the field has no flag in fs or is a TLS setting while TLS is disabled.
+func newFlagTarget(fs *pflag.FlagSet, field secrets.Field) secrets.Target {
+	if field.Flag == "" {
+		return nil
+	}
+
+	flag := fs.Lookup(field.Flag)
 	if flag == nil {
 		return nil
 	}
-	// clean.
-	curVal := strings.TrimSpace(flag.Value.String())
-	if curVal == "" {
-		return nil
-	}
-	// Check if we need to parse secret.
-	if !secretagent.IsSecret(curVal) {
+
+	if field.TLS && !tlsEnabled(fs) {
 		return nil
 	}
 
-	val, err := backup.ParseSecret(ctx, saCfg, curVal)
-	if err != nil {
-		return fmt.Errorf("failed to get secret for %s: %w", name, err)
+	return flagTarget{flag: flag}
+}
+
+// tlsEnabled reports whether the flag that enables TLS for the Aerospike
+// connection is set to true.
+func tlsEnabled(fs *pflag.FlagSet) bool {
+	flag := fs.Lookup(flagTLSEnable)
+
+	return flag != nil && flag.Value.String() == boolFlagTrue
+}
+
+func (t flagTarget) Name() string {
+	return "--" + t.flag.Name
+}
+
+// Value returns the pending reference of a wrapped flag, which has already parsed
+// any other value, and the value of a plain string flag.
+func (t flagTarget) Value() string {
+	if deferred, ok := t.flag.Value.(deferredValue); ok {
+		return deferred.pendingRef()
 	}
 
-	if err = flag.Value.Set(val); err != nil {
-		return fmt.Errorf("failed to set secret value of %s: %w", name, err)
+	return t.flag.Value.String()
+}
+
+// Expected implements secrets.Describer with the type that the help shows for the
+// flag. A plain string flag accepts any value and has no description.
+func (t flagTarget) Expected() string {
+	typ := t.flag.Value.Type()
+	if typ == stringFlagType {
+		return ""
 	}
 
-	return nil
+	return "a value of type " + typ
+}
+
+func (t flagTarget) Store(val string) error {
+	// Set() of a password flag is for a value that the user typed, and its error
+	// names the file or the variable of a password source.
+	if deferred, ok := t.flag.Value.(*deferredPasswordValue); ok {
+		return deferred.setResolved(val)
+	}
+
+	return t.flag.Value.Set(val)
+}
+
+// deferredFlagErrors reports the errors that the password flags kept back during
+// flag parsing.
+func deferredFlagErrors(fs *pflag.FlagSet) error {
+	var err error
+
+	fs.VisitAll(func(flag *pflag.Flag) {
+		deferred, ok := flag.Value.(*deferredPasswordValue)
+		if !ok || err != nil {
+			return
+		}
+
+		if setErr := deferred.takeErr(); setErr != nil {
+			err = fmt.Errorf("failed to set --%s: %w", flag.Name, setErr)
+		}
+	})
+
+	return err
 }

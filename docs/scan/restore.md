@@ -221,10 +221,13 @@ Encryption Flags:
 Secret Agent Flags:
 Options pertaining to the Aerospike Secret Agent.
 See documentation here: https://aerospike.com/docs/tools/secret-agent.
-The Aerospike connection flags (--host, --port, --user, --password, --tls-name, --tls-cafile,
---tls-capath, --tls-certfile, --tls-keyfile, --tls-keyfile-password, --tls-protocols),
-the encryption key flags (--encryption-key-file, --encryption-key-env) and all the cloud
-configuration parameters can be fetched from the Aerospike Secret Agent.
+The values of these flags can be fetched from the Aerospike Secret Agent:
+--host, --port, --user, --password, --tls-name, --tls-cafile, --tls-capath, --tls-certfile,
+--tls-keyfile, --tls-keyfile-password, --tls-protocols, --encryption-key-file,
+--encryption-key-env.
+Every storage section names the flags of the section that can be fetched too.
+The --tls-* flags among them are used, and their secrets fetched, only with --tls-enable.
+A 'secrets:' value is an error when no Secret Agent is configured with --sa-address.
 To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'
 Example: absctl restore --azure-account-name secrets:resource1:azaccount
       --sa-connection-type string   Secret Agent connection type. Supported types: TCP, UNIX. (default "TCP")
@@ -244,7 +247,9 @@ AWS Storage Flags:
 For S3, the storage bucket name must be set with the --s3-bucket-name flag.
 --directory path will only contain the folder name.
 --s3-endpoint-override is used for MinIO storage instead of AWS.
-Any AWS parameter can be retrieved from Secret Agent.
+With a Secret Agent configured, the values of these flags can be fetched from it:
+--s3-bucket-name, --s3-region, --s3-profile, --s3-endpoint-override, --s3-access-key-id,
+--s3-secret-access-key, --s3-tier.
       --s3-bucket-name string             Existing S3 bucket name
       --s3-region string                  The S3 region that the bucket(s) exist in.
       --s3-profile string                 The S3 profile to use for credentials.
@@ -275,7 +280,9 @@ GCP Storage Flags:
 For GCP storage, the bucket name must be set with --gcp-bucket-name flag.
 --directory path will only contain the folder name.
 The flag --gcp-endpoint-override  is optional, and is used for tests or any other GCP emulator.
-Any GCP parameter can be retrieved from Secret Agent.
+With a Secret Agent configured, the values of these flags can be fetched from it:
+--gcp-key-path (the path of the file, not its content), --gcp-bucket-name,
+--gcp-endpoint-override.
       --gcp-key-path string                  Path to file containing service account JSON key.
       --gcp-bucket-name string               Name of the Google cloud storage bucket.
       --gcp-endpoint-override string         An alternate url endpoint to send GCP API calls to.
@@ -304,7 +311,11 @@ For Azure storage, the container name must be set with --azure-container-name fl
 The flag --azure-endpoint is also mandatory, as each storage account has different service address.
 For authentication, use --azure-account-name and --azure-account-key, or
 --azure-tenant-id, --azure-client-id and --azure-client-secret.
-Any Azure parameter can be retrieved from Secret Agent.
+The log shows --azure-endpoint without its user information and query, but an error of the
+storage client can quote the whole URL.
+With a Secret Agent configured, the values of these flags can be fetched from it:
+--azure-account-name, --azure-account-key, --azure-tenant-id, --azure-client-id,
+--azure-client-secret, --azure-endpoint, --azure-container-name, --azure-access-tier.
       --azure-account-name string            Azure account name for account name, key authorization.
       --azure-account-key string             Azure account key for account name, key authorization.
       --azure-tenant-id string               Azure tenant ID for Azure Active Directory authorization.

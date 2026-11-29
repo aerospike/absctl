@@ -250,18 +250,23 @@ func newBackupListCmd(rc *runCtx, bf *backupCtx) *cobra.Command {
 		}),
 	}
 
+	// The command reads the storage only, so it has the Secret Agent flags for the
+	// storage credentials without the Aerospike connection flags of applyCommon.
+	secretAgentFlagSet := rc.secretAgent.NewFlagSet()
+
 	cmd.Flags().AddFlagSet(listFlagSet)
 	cmd.Flags().AddFlagSet(awsFlagSet)
+	cmd.Flags().AddFlagSet(secretAgentFlagSet)
 
-	setHelpBackupList(cmd, rc.app.NewFlagSet(), listFlagSet, awsFlagSet)
+	setHelpBackupList(cmd, rc.app.NewFlagSet(), listFlagSet, awsFlagSet, secretAgentFlagSet)
 
 	return cmd
 }
 
-func setHelpBackupList(cmd *cobra.Command, appFS, listFS, awsFS *pflag.FlagSet) {
+func setHelpBackupList(cmd *cobra.Command, appFS, listFS, awsFS, secretAgentFS *pflag.FlagSet) {
 	doc := SubcommandDoc{
 		Usage:    flags.SectionTextUsageBackupList,
-		Sections: backupListHelpSections(appFS, listFS, awsFS),
+		Sections: backupListHelpSections(appFS, listFS, awsFS, secretAgentFS),
 	}
 
 	cmd.SetHelpFunc(func(_ *cobra.Command, _ []string) {
@@ -374,18 +379,23 @@ func newBackupValidateCmd(rc *runCtx, bf *backupCtx) *cobra.Command {
 		}),
 	}
 
+	// The command reads the storage only, so it has the Secret Agent flags for the
+	// storage credentials without the Aerospike connection flags of applyCommon.
+	secretAgentFlagSet := rc.secretAgent.NewFlagSet()
+
 	cmd.Flags().AddFlagSet(validationFlagSet)
 	cmd.Flags().AddFlagSet(awsFlagSet)
+	cmd.Flags().AddFlagSet(secretAgentFlagSet)
 
-	setHelpBackupValidate(cmd, rc.app.NewFlagSet(), validationFlagSet, awsFlagSet)
+	setHelpBackupValidate(cmd, rc.app.NewFlagSet(), validationFlagSet, awsFlagSet, secretAgentFlagSet)
 
 	return cmd
 }
 
-func setHelpBackupValidate(cmd *cobra.Command, appFS, validationFS, awsFS *pflag.FlagSet) {
+func setHelpBackupValidate(cmd *cobra.Command, appFS, validationFS, awsFS, secretAgentFS *pflag.FlagSet) {
 	doc := SubcommandDoc{
 		Usage:    flags.SectionTextUsageValidate,
-		Sections: backupValidateHelpSections(appFS, validationFS, awsFS),
+		Sections: backupValidateHelpSections(appFS, validationFS, awsFS, secretAgentFS),
 	}
 
 	cmd.SetHelpFunc(func(_ *cobra.Command, _ []string) {

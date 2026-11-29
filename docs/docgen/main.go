@@ -334,9 +334,10 @@ func buildSections(operation string, opID flags.Operation) []docSection {
 	})
 
 	// 7. Encryption Flags
+	encryptionFS := flags.NewEncryption(opID).NewFlagSet()
 	sections = append(sections, docSection{
 		TextContent: flags.SectionTextEncryption,
-		FS:          flags.NewEncryption(opID).NewFlagSet(),
+		FS:          encryptionFS,
 		YAMLPrefix:  "encryption",
 		FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
 			if f.Name == "encrypt" {
@@ -346,13 +347,19 @@ func buildSections(operation string, opID flags.Operation) []docSection {
 		},
 	})
 
+	// The storage flag sets are created before the Secret Agent section, which
+	// refers to them.
+	awsFS := flags.NewAwsS3(opID).NewFlagSet()
+	gcpFS := flags.NewGcpStorage(opID).NewFlagSet()
+	azureFS := flags.NewAzureBlob(opID).NewFlagSet()
+
 	// 8. Secret Agent Flags
-	saText := flags.SectionTextSecretAgentRestore
-	if operation == opBackup {
-		saText = flags.SectionTextSecretAgentBackup
-	}
 	sections = append(sections, docSection{
-		TextContent: saText,
+		TextContent: flags.SecretAgentSection{
+			Command: operation,
+			Listed:  []*pflag.FlagSet{aeroFS, encryptionFS},
+			Storage: []*pflag.FlagSet{awsFS, gcpFS, azureFS},
+		}.Text(),
 		FS:          flags.NewSecretAgent().NewFlagSet(),
 		YAMLPrefix:  "secret-agent",
 		FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
@@ -374,8 +381,8 @@ func buildSections(operation string, opID flags.Operation) []docSection {
 
 	// 10. AWS S3 Flags
 	sections = append(sections, docSection{
-		TextContent: flags.SectionTextAWS,
-		FS:          flags.NewAwsS3(opID).NewFlagSet(),
+		TextContent: flags.WithSecretFlags(flags.SectionTextAWS, awsFS),
+		FS:          awsFS,
 		YAMLPrefix:  "aws.s3",
 		FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
 			return prefix + "." + strings.TrimPrefix(f.Name, "s3-")
@@ -384,8 +391,8 @@ func buildSections(operation string, opID flags.Operation) []docSection {
 
 	// 11. GCP Storage Flags
 	sections = append(sections, docSection{
-		TextContent: flags.SectionTextGCP,
-		FS:          flags.NewGcpStorage(opID).NewFlagSet(),
+		TextContent: flags.WithSecretFlags(flags.SectionTextGCP, gcpFS),
+		FS:          gcpFS,
 		YAMLPrefix:  "gcp.storage",
 		FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
 			return prefix + "." + strings.TrimPrefix(f.Name, "gcp-")
@@ -394,8 +401,8 @@ func buildSections(operation string, opID flags.Operation) []docSection {
 
 	// 12. Azure Blob Flags
 	sections = append(sections, docSection{
-		TextContent: flags.SectionTextAzure,
-		FS:          flags.NewAzureBlob(opID).NewFlagSet(),
+		TextContent: flags.WithSecretFlags(flags.SectionTextAzure, azureFS),
+		FS:          azureFS,
 		YAMLPrefix:  "azure.blob",
 		FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
 			return prefix + "." + strings.TrimPrefix(f.Name, "azure-")

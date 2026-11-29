@@ -47,21 +47,56 @@ func newCommonFlagSets(rc *runCtx) commonFlagSets {
 	return fs
 }
 
+// awsHelpSection returns the help section of the S3 flags of a subcommand. Its text
+// names the flags of awsFS that accept a Secret Agent reference.
+func awsHelpSection(awsFS *pflag.FlagSet) HelpSection {
+	return HelpSection{
+		Title:    flags.WithSecretFlags(flags.SectionTextAWS, awsFS),
+		FlagSets: []*pflag.FlagSet{awsFS},
+	}
+}
+
+// secretAgentHelpSection returns the Secret Agent help section of a subcommand that
+// connects to the cluster. awsFS is nil for a subcommand without storage flags.
+func secretAgentHelpSection(group, subcommand string, common commonFlagSets, awsFS *pflag.FlagSet) HelpSection {
+	return HelpSection{
+		Title: flags.SecretAgentSection{
+			Command: group + " " + subcommand,
+			Listed:  []*pflag.FlagSet{common.aerospike},
+			Storage: []*pflag.FlagSet{awsFS},
+		}.Text(),
+		FlagSets: []*pflag.FlagSet{common.secretAgent},
+	}
+}
+
+// storageSecretAgentHelpSection returns the Secret Agent help section of a
+// subcommand that reads the storage and does not connect to the cluster.
+func storageSecretAgentHelpSection(group, subcommand string, secretAgentFS, awsFS *pflag.FlagSet) HelpSection {
+	return HelpSection{
+		Title: flags.SecretAgentSection{
+			Command: group + " " + subcommand,
+			Storage: []*pflag.FlagSet{awsFS},
+		}.Text(),
+		FlagSets: []*pflag.FlagSet{secretAgentFS},
+	}
+}
+
 func backupStartHelpSections(startFS, objectStoreFS *pflag.FlagSet, common commonFlagSets) []HelpSection {
 	return []HelpSection{
 		{Title: flags.SectionTextGeneral, FlagSets: []*pflag.FlagSet{common.app}},
 		{Title: flags.SectionTextAerospike, FlagSets: []*pflag.FlagSet{common.aerospike, common.clientPolicy}},
 		{Title: flags.SectionTextBackup, FlagSets: []*pflag.FlagSet{startFS}},
-		{Title: flags.SectionTextAWS, FlagSets: []*pflag.FlagSet{objectStoreFS}},
-		{Title: flags.SectionTextSecretAgentSnapshotBackup, FlagSets: []*pflag.FlagSet{common.secretAgent}},
+		awsHelpSection(objectStoreFS),
+		secretAgentHelpSection(UseSnapshotBackup, UseStart, common, objectStoreFS),
 	}
 }
 
-func backupListHelpSections(appFS, listFS, awsFS *pflag.FlagSet) []HelpSection {
+func backupListHelpSections(appFS, listFS, awsFS, secretAgentFS *pflag.FlagSet) []HelpSection {
 	return []HelpSection{
 		{Title: flags.SectionTextGeneral, FlagSets: []*pflag.FlagSet{appFS}},
 		{Title: flags.SectionTextBackup, FlagSets: []*pflag.FlagSet{listFS}},
-		{Title: flags.SectionTextAWS, FlagSets: []*pflag.FlagSet{awsFS}},
+		awsHelpSection(awsFS),
+		storageSecretAgentHelpSection(UseSnapshotBackup, UseList, secretAgentFS, awsFS),
 	}
 }
 
@@ -70,16 +105,17 @@ func backupProgressHelpSections(common commonFlagSets, progressFs, awsFS *pflag.
 		{Title: flags.SectionTextGeneral, FlagSets: []*pflag.FlagSet{common.app}},
 		{Title: flags.SectionTextAerospike, FlagSets: []*pflag.FlagSet{common.aerospike, common.clientPolicy}},
 		{Title: flags.SectionTextBackup, FlagSets: []*pflag.FlagSet{progressFs}},
-		{Title: flags.SectionTextAWS, FlagSets: []*pflag.FlagSet{awsFS}},
-		{Title: flags.SectionTextSecretAgentSnapshotBackup, FlagSets: []*pflag.FlagSet{common.secretAgent}},
+		awsHelpSection(awsFS),
+		secretAgentHelpSection(UseSnapshotBackup, UseProgress, common, awsFS),
 	}
 }
 
-func backupValidateHelpSections(appFS, validationFS, awsFS *pflag.FlagSet) []HelpSection {
+func backupValidateHelpSections(appFS, validationFS, awsFS, secretAgentFS *pflag.FlagSet) []HelpSection {
 	return []HelpSection{
 		{Title: flags.SectionTextGeneral, FlagSets: []*pflag.FlagSet{appFS}},
 		{Title: flags.SectionTextBackup, FlagSets: []*pflag.FlagSet{validationFS}},
-		{Title: flags.SectionTextAWS, FlagSets: []*pflag.FlagSet{awsFS}},
+		awsHelpSection(awsFS),
+		storageSecretAgentHelpSection(UseSnapshotBackup, UseValidate, secretAgentFS, awsFS),
 	}
 }
 
@@ -88,7 +124,7 @@ func backupAbortHelpSections(common commonFlagSets, abortFS *pflag.FlagSet) []He
 		{Title: flags.SectionTextGeneral, FlagSets: []*pflag.FlagSet{common.app}},
 		{Title: flags.SectionTextAerospike, FlagSets: []*pflag.FlagSet{common.aerospike, common.clientPolicy}},
 		{Title: flags.SectionTextBackup, FlagSets: []*pflag.FlagSet{abortFS}},
-		{Title: flags.SectionTextSecretAgentSnapshotBackup, FlagSets: []*pflag.FlagSet{common.secretAgent}},
+		secretAgentHelpSection(UseSnapshotBackup, UseAbort, common, nil),
 	}
 }
 
@@ -97,8 +133,8 @@ func restoreStartHelpSections(startFS, objectStoreFS *pflag.FlagSet, common comm
 		{Title: flags.SectionTextGeneral, FlagSets: []*pflag.FlagSet{common.app}},
 		{Title: flags.SectionTextAerospike, FlagSets: []*pflag.FlagSet{common.aerospike, common.clientPolicy}},
 		{Title: flags.SectionTextRestore, FlagSets: []*pflag.FlagSet{startFS}},
-		{Title: flags.SectionTextAWS, FlagSets: []*pflag.FlagSet{objectStoreFS}},
-		{Title: flags.SectionTextSecretAgentSnapshotRestore, FlagSets: []*pflag.FlagSet{common.secretAgent}},
+		awsHelpSection(objectStoreFS),
+		secretAgentHelpSection(UseSnapshotRestore, UseStart, common, objectStoreFS),
 	}
 }
 
@@ -107,7 +143,7 @@ func restoreProgressHelpSections(progressFS *pflag.FlagSet, common commonFlagSet
 		{Title: flags.SectionTextGeneral, FlagSets: []*pflag.FlagSet{common.app}},
 		{Title: flags.SectionTextAerospike, FlagSets: []*pflag.FlagSet{common.aerospike, common.clientPolicy}},
 		{Title: flags.SectionTextRestore, FlagSets: []*pflag.FlagSet{progressFS}},
-		{Title: flags.SectionTextSecretAgentSnapshotRestore, FlagSets: []*pflag.FlagSet{common.secretAgent}},
+		secretAgentHelpSection(UseSnapshotRestore, UseProgress, common, nil),
 	}
 }
 
@@ -116,7 +152,7 @@ func restoreAbortHelpSections(abortFS *pflag.FlagSet, common commonFlagSets) []H
 		{Title: flags.SectionTextGeneral, FlagSets: []*pflag.FlagSet{common.app}},
 		{Title: flags.SectionTextAerospike, FlagSets: []*pflag.FlagSet{common.aerospike, common.clientPolicy}},
 		{Title: flags.SectionTextRestore, FlagSets: []*pflag.FlagSet{abortFS}},
-		{Title: flags.SectionTextSecretAgentSnapshotRestore, FlagSets: []*pflag.FlagSet{common.secretAgent}},
+		secretAgentHelpSection(UseSnapshotRestore, UseAbort, common, nil),
 	}
 }
 
@@ -125,7 +161,7 @@ func restoreOpenHelpSections(openFS *pflag.FlagSet, common commonFlagSets) []Hel
 		{Title: flags.SectionTextGeneral, FlagSets: []*pflag.FlagSet{common.app}},
 		{Title: flags.SectionTextAerospike, FlagSets: []*pflag.FlagSet{common.aerospike, common.clientPolicy}},
 		{Title: flags.SectionTextRestore, FlagSets: []*pflag.FlagSet{openFS}},
-		{Title: flags.SectionTextSecretAgentSnapshotRestore, FlagSets: []*pflag.FlagSet{common.secretAgent}},
+		secretAgentHelpSection(UseSnapshotRestore, UseOpen, common, nil),
 	}
 }
 
@@ -134,7 +170,7 @@ func restoreClearStorageHelpSections(clearFS *pflag.FlagSet, common commonFlagSe
 		{Title: flags.SectionTextGeneral, FlagSets: []*pflag.FlagSet{common.app}},
 		{Title: flags.SectionTextAerospike, FlagSets: []*pflag.FlagSet{common.aerospike, common.clientPolicy}},
 		{Title: flags.SectionTextRestore, FlagSets: []*pflag.FlagSet{clearFS}},
-		{Title: flags.SectionTextSecretAgentSnapshotRestore, FlagSets: []*pflag.FlagSet{common.secretAgent}},
+		secretAgentHelpSection(UseSnapshotRestore, UseClearStorage, common, nil),
 	}
 }
 
@@ -166,7 +202,7 @@ func BuildBackupSubcommandDocs() []SubcommandDoc {
 			Short:    ShortBackupList,
 			Long:     LongBackupList,
 			Usage:    flags.SectionTextUsageBackupList,
-			Sections: backupListHelpSections(common.app, listFS, awsFS),
+			Sections: backupListHelpSections(common.app, listFS, awsFS, common.secretAgent),
 		},
 		{
 			Name:     UseProgress,
@@ -180,7 +216,7 @@ func BuildBackupSubcommandDocs() []SubcommandDoc {
 			Short:    ShortBackupValidate,
 			Long:     LongBackupValidate,
 			Usage:    flags.SectionTextUsageValidate,
-			Sections: backupValidateHelpSections(common.app, validationFS, awsFS),
+			Sections: backupValidateHelpSections(common.app, validationFS, awsFS, common.secretAgent),
 		},
 		{
 			Name:     UseAbort,

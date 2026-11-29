@@ -173,18 +173,6 @@ func TestServerBackupToModelsNil(t *testing.T) {
 	assert.Nil(t, backup.ToModelServerBackupAbort())
 }
 
-func TestServerBackupLoadSecretsNoAgent(t *testing.T) {
-	t.Parallel()
-
-	// Without a configured secret agent the values are left untouched.
-	backup := DefaultServerBackup()
-	reference := "secrets:resource:key"
-	backup.Aws.S3.BucketName = &reference
-
-	require.NoError(t, backup.LoadSecrets(t.Context()))
-	assert.Equal(t, "secrets:resource:key", derefString(backup.Aws.S3.BucketName))
-}
-
 func TestDefaultSnapshotS3(t *testing.T) {
 	t.Parallel()
 

@@ -40,42 +40,6 @@ const (
 
 	SectionAvailableCommands = "\nAvailable Commands:"
 
-	SectionTextSecretAgentBackup = "\nSecret Agent Flags:\n" +
-		"Options pertaining to the Aerospike Secret Agent.\n" +
-		"See documentation here: https://aerospike.com/docs/tools/secret-agent.\n" +
-		"The Aerospike connection flags (--host, --port, --user, --password, --tls-name, --tls-cafile,\n" +
-		"--tls-capath, --tls-certfile, --tls-keyfile, --tls-keyfile-password, --tls-protocols),\n" +
-		"the encryption key flags (--encryption-key-file, --encryption-key-env) and all the cloud\n" +
-		"configuration parameters can be fetched from the Aerospike Secret Agent.\n" +
-		"To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'\n" +
-		"Example: absctl backup --azure-account-name secrets:resource1:azaccount"
-	SectionTextSecretAgentRestore = "\nSecret Agent Flags:\n" +
-		"Options pertaining to the Aerospike Secret Agent.\n" +
-		"See documentation here: https://aerospike.com/docs/tools/secret-agent.\n" +
-		"The Aerospike connection flags (--host, --port, --user, --password, --tls-name, --tls-cafile,\n" +
-		"--tls-capath, --tls-certfile, --tls-keyfile, --tls-keyfile-password, --tls-protocols),\n" +
-		"the encryption key flags (--encryption-key-file, --encryption-key-env) and all the cloud\n" +
-		"configuration parameters can be fetched from the Aerospike Secret Agent.\n" +
-		"To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'\n" +
-		"Example: absctl restore --azure-account-name secrets:resource1:azaccount"
-
-	SectionTextSecretAgentSnapshotBackup = "\nSecret Agent Flags:\n" +
-		"Options pertaining to the Aerospike Secret Agent.\n" +
-		"See documentation here: https://aerospike.com/docs/tools/secret-agent.\n" +
-		"The Aerospike connection flags (--host, --port, --user, --password, --tls-name, --tls-cafile,\n" +
-		"--tls-capath, --tls-certfile, --tls-keyfile, --tls-keyfile-password, --tls-protocols)\n" +
-		"and all the cloud configuration parameters can be fetched from the Aerospike Secret Agent.\n" +
-		"To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'\n" +
-		"Example: absctl snapshot-backup --azure-account-name secrets:resource1:azaccount"
-	SectionTextSecretAgentSnapshotRestore = "\nSecret Agent Flags:\n" +
-		"Options pertaining to the Aerospike Secret Agent.\n" +
-		"See documentation here: https://aerospike.com/docs/tools/secret-agent.\n" +
-		"The Aerospike connection flags (--host, --port, --user, --password, --tls-name, --tls-cafile,\n" +
-		"--tls-capath, --tls-certfile, --tls-keyfile, --tls-keyfile-password, --tls-protocols)\n" +
-		"and all the cloud configuration parameters can be fetched from the Aerospike Secret Agent.\n" +
-		"To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'\n" +
-		"Example: absctl snapshot-restore --azure-account-name secrets:resource1:azaccount"
-
 	SectionTextBackup  = "\nBackup Flags:"
 	SectionTextRestore = "\nRestore Flags:"
 
@@ -88,18 +52,17 @@ const (
 	SectionTextAWS   = "\nAWS Storage Flags:\n" +
 		"For S3, the storage bucket name must be set with the --s3-bucket-name flag.\n" +
 		"--directory path will only contain the folder name.\n" +
-		"--s3-endpoint-override is used for MinIO storage instead of AWS.\n" +
-		"Any AWS parameter can be retrieved from Secret Agent."
+		"--s3-endpoint-override is used for MinIO storage instead of AWS."
 	SectionTextGCP = "\nGCP Storage Flags:\n" +
 		"For GCP storage, the bucket name must be set with --gcp-bucket-name flag.\n" +
 		"--directory path will only contain the folder name.\n" +
-		"The flag --gcp-endpoint-override  is optional, and is used for tests or any other GCP emulator.\n" +
-		"Any GCP parameter can be retrieved from Secret Agent."
+		"The flag --gcp-endpoint-override  is optional, and is used for tests or any other GCP emulator."
 	SectionTextAzure = "\nAzure Storage Flags:\n" +
 		"For Azure storage, the container name must be set with --azure-container-name flag.\n" +
 		"--directory path will only contain folder name.\n" +
 		"The flag --azure-endpoint is also mandatory, as each storage account has different service address.\n" +
 		"For authentication, use --azure-account-name and --azure-account-key, or \n" +
 		"--azure-tenant-id, --azure-client-id and --azure-client-secret.\n" +
-		"Any Azure parameter can be retrieved from Secret Agent."
+		"The log shows --azure-endpoint without its user information and query, but an error of the\n" +
+		"storage client can quote the whole URL."
 )
