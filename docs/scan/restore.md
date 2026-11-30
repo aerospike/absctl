@@ -54,12 +54,12 @@ Usage:
   absctl restore [flags]
 
 General Flags:
-  -Z, --help               Display help information.
-  -v, --verbose            Enable more detailed logging.
-      --log-level string   Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
-      --log-json           Set output in JSON format for parsing by external tools.
-      --log-file string    Path to log file. If empty, logs will be printed to stderr.
-      --config string      Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
+  -Z, --help[=true|false]       Display help information.
+  -v, --verbose[=true|false]    Enable more detailed logging.
+      --log-level string        Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
+      --log-json[=true|false]   Set output in JSON format for parsing by external tools.
+      --log-file string         Path to log file. If empty, logs will be printed to stderr.
+      --config string           Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
 
 Aerospike Client Flags:
   -h, --host host[:tls-name][:port][,...]                                                                     The Aerospike host. (default 127.0.0.1)
@@ -72,7 +72,7 @@ Aerospike Client Flags:
                                                                                                               which are configured on the server. EXTERNAL requires TLS. PKI allows
                                                                                                               TLS authentication and authorization based on a certificate. No
                                                                                                               username needs to be configured. (default INTERNAL)
-      --tls-enable                                                                                            Enable TLS authentication with Aerospike. If false, other TLS
+      --tls-enable[=true|false]                                                                               Enable TLS authentication with Aerospike. If false, other TLS
                                                                                                               options are ignored.
       --tls-name string                                                                                       The server TLS context to use to authenticate the connection to
                                                                                                               Aerospike.
@@ -85,7 +85,7 @@ Aerospike Client Flags:
       --tls-protocols "[[+][-]all] [[+][-]TLSv1] [[+][-]TLSv1.1] [[+][-]TLSv1.2] [[+][-]TLSv1.3]"             Set the TLS protocol selection criteria. This format is the same
                                                                                                               as Apache's SSLProtocol documented at
                                                                                                               https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol (default +TLSv1.2)
-      --services-alternate                                                                                    Determines if the client should use "services-alternate" instead
+      --services-alternate[=true|false]                                                                       Determines if the client should use "services-alternate" instead
                                                                                                               of "services" in info request during cluster tending.
       --client-timeout int         Initial host connection timeout duration. The timeout when opening a connection
                                    to the server host for the first time. (default 30000)
@@ -109,9 +109,9 @@ Restore Flags:
                                       Default: restore all sets.
   -B, --bin-list string               Only restore the given bins in the backup.
                                       If empty, include all bins.
-  -R, --no-records                    Don't restore any records.
-  -I, --no-indexes                    Don't restore any secondary indexes.
-      --no-udfs                       Don't restore any UDFs.
+  -R, --no-records[=true|false]       Don't restore any records.
+  -I, --no-indexes[=true|false]       Don't restore any secondary indexes.
+      --no-udfs[=true|false]          Don't restore any UDFs.
   -w, --parallel int                  The number of restore threads. Accepts values from 1-1024 inclusive.
                                       If not set, the default value is automatically calculated and appears as the number of CPUs on your machine.
   -L, --records-per-second int        Limit total returned records per second (RPS). If 0, no limit is applied.
@@ -129,77 +129,77 @@ Restore Flags:
                                       The actual delay is calculated as: info-retry-interval * (info-retry-multiplier ^ attemptNumber) (default 1)
       --info-max-retries uint         Number of retries to send info commands before failing. (default 3)
       --std-buffer int                Buffer size in MiB for stdin and stdout operations. Used for pipelining. (default 4)
-  -i, --input-file string         Restore from a single backup file. Use '-' for stdin.
-                                  Required, unless --directory or --directory-list is used.
+  -i, --input-file string                   Restore from a single backup file. Use '-' for stdin.
+                                            Required, unless --directory or --directory-list is used.
 
-      --directory-list string     A comma-separated list of paths to directories that hold the backup files. Required,
-                                  unless -i or -d is used. The paths may not contain commas.
-                                  Example: 'absctl restore --directory-list /path/to/dir1/,/path/to/dir2'
+      --directory-list string               A comma-separated list of paths to directories that hold the backup files. Required,
+                                            unless -i or -d is used. The paths may not contain commas.
+                                            Example: 'absctl restore --directory-list /path/to/dir1/,/path/to/dir2'
 
-      --parent-directory string   A common root path for all paths used in --directory-list.
-                                  This path is prepended to all entries in --directory-list.
-                                  Example: 'absctl restore --parent-directory /common/root/path
-                                  --directory-list /path/to/dir1/,/path/to/dir2'
+      --parent-directory string             A common root path for all paths used in --directory-list.
+                                            This path is prepended to all entries in --directory-list.
+                                            Example: 'absctl restore --parent-directory /common/root/path
+                                            --directory-list /path/to/dir1/,/path/to/dir2'
 
-  -u, --unique                    Skip modifying records that already exist in the namespace.
-  -r, --replace                   Fully replace records that already exist in the namespace.
-                                  This option still performs a generation check by default and needs to be combined with the -g option
-                                  if you do not want to perform a generation check.
-                                  This option is mutually exclusive with --unique.
-  -g, --no-generation             Don't check the generation of records that already exist in the namespace.
-      --ignore-record-error       Ignore errors specific to records, not UDFs or indexes. The errors are:
-                                  AEROSPIKE_RECORD_TOO_BIG,
-                                  AEROSPIKE_KEY_MISMATCH,
-                                  AEROSPIKE_BIN_NAME_TOO_LONG,
-                                  AEROSPIKE_ALWAYS_FORBIDDEN,
-                                  AEROSPIKE_FAIL_FORBIDDEN,
-                                  AEROSPIKE_BIN_TYPE_ERROR,
-                                  AEROSPIKE_BIN_NOT_FOUND.
-                                  By default, these errors are not ignored and restore tool terminates.
-      --disable-batch-writes      Disables the use of batch writes when restoring records to the Aerospike cluster.
-                                  By default, the cluster is checked for batch write support. Only set this flag if you explicitly
-                                  don't want batch writes to be used or if restore tool is failing to work because it cannot recognize
-                                  that batch writes are disabled.
+  -u, --unique[=true|false]                 Skip modifying records that already exist in the namespace.
+  -r, --replace[=true|false]                Fully replace records that already exist in the namespace.
+                                            This option still performs a generation check by default and needs to be combined with the -g option
+                                            if you do not want to perform a generation check.
+                                            This option is mutually exclusive with --unique.
+  -g, --no-generation[=true|false]          Don't check the generation of records that already exist in the namespace.
+      --ignore-record-error[=true|false]    Ignore errors specific to records, not UDFs or indexes. The errors are:
+                                            AEROSPIKE_RECORD_TOO_BIG,
+                                            AEROSPIKE_KEY_MISMATCH,
+                                            AEROSPIKE_BIN_NAME_TOO_LONG,
+                                            AEROSPIKE_ALWAYS_FORBIDDEN,
+                                            AEROSPIKE_FAIL_FORBIDDEN,
+                                            AEROSPIKE_BIN_TYPE_ERROR,
+                                            AEROSPIKE_BIN_NOT_FOUND.
+                                            By default, these errors are not ignored and restore tool terminates.
+      --disable-batch-writes[=true|false]   Disables the use of batch writes when restoring records to the Aerospike cluster.
+                                            By default, the cluster is checked for batch write support. Only set this flag if you explicitly
+                                            don't want batch writes to be used or if restore tool is failing to work because it cannot recognize
+                                            that batch writes are disabled.
 
-      --max-async-batches int     To send data to Aerospike Database, restore tool creates write workers that work in parallel.
-                                  This value is the number of workers that form batches and send them to the database.
-                                  For Aerospike Database versions prior to 6.0, 'batches' are only a logical grouping of records,
-                                  and each record is uploaded individually.
-                                  The true max number of async Aerospike calls would then be <max-async-batches> * <batch-size>.
-                                   (default 32)
-      --warm-up int               Warm Up fills the connection pool with connections for all nodes. This is necessary for batch restore.
-                                  By default is calculated as (--max-async-batches + 1), as one connection per node is reserved
-                                  for tend operations and is not used for transactions.
+      --max-async-batches int               To send data to Aerospike Database, restore tool creates write workers that work in parallel.
+                                            This value is the number of workers that form batches and send them to the database.
+                                            For Aerospike Database versions prior to 6.0, 'batches' are only a logical grouping of records,
+                                            and each record is uploaded individually.
+                                            The true max number of async Aerospike calls would then be <max-async-batches> * <batch-size>.
+                                             (default 32)
+      --warm-up int                         Warm Up fills the connection pool with connections for all nodes. This is necessary for batch restore.
+                                            By default is calculated as (--max-async-batches + 1), as one connection per node is reserved
+                                            for tend operations and is not used for transactions.
 
-      --batch-size int            The max allowed number of records to simultaneously upload to Aerospike.
-                                  Default is 128 with batch writes enabled. If you disable batch writes,
-                                  this flag is superseded because each worker sends writes one by one.
-                                  All three batch flags are linked. If --disable-batch-writes=false,
-                                  The restore tool uses batch write workers to send data to the database.
-                                  restore tool creates a number of workers equal to --max-async-batches that work in parallel,
-                                  and form and send a number of records equal to --batch-size to the database.
-                                   (default 128)
-      --extra-ttl int             For records with expirable void-times, add N seconds of extra-ttl to the
-                                  recorded void-time.
+      --batch-size int                      The max allowed number of records to simultaneously upload to Aerospike.
+                                            Default is 128 with batch writes enabled. If you disable batch writes,
+                                            this flag is superseded because each worker sends writes one by one.
+                                            All three batch flags are linked. If --disable-batch-writes=false,
+                                            The restore tool uses batch write workers to send data to the database.
+                                            restore tool creates a number of workers equal to --max-async-batches that work in parallel,
+                                            and form and send a number of records equal to --batch-size to the database.
+                                             (default 128)
+      --extra-ttl int                       For records with expirable void-times, add N seconds of extra-ttl to the
+                                            recorded void-time.
 
-      --retry-base-interval int   Set the initial interval for a retry (in ms) when data is sent to the Aerospike database
-                                  during a restore. This retry sequence is triggered by the following non-critical errors:
-                                  AEROSPIKE_NO_AVAILABLE_CONNECTIONS_TO_NODE,
-                                  AEROSPIKE_TIMEOUT,
-                                  AEROSPIKE_DEVICE_OVERLOAD,
-                                  AEROSPIKE_NETWORK_ERROR,
-                                  AEROSPIKE_SERVER_NOT_AVAILABLE,
-                                  AEROSPIKE_BATCH_FAILED,
-                                  AEROSPIKE_MAX_ERROR_RATE.
-                                  This base timeout value is also used as the interval multiplied by --retry-multiplier to increase
-                                  the timeout value between retry attempts. (default 1000)
-      --retry-multiplier float    Increases the delay between subsequent retry attempts for the errors listed under --retry-base-interval.
-                                  The actual delay is calculated as: retry-base-interval * (retry-multiplier ^ attemptNumber) (default 1)
-      --retry-max-attempts uint   Set the maximum number of retry attempts for the errors listed under --retry-base-interval.
-                                  The default is 0, indicating no retries will be performed
-      --validate                  Validate backup files without restoring.
-      --apply-metadata-last       Defines when to restore metadata (secondary indexes and UDFs).
-                                  If set to true, metadata from separate file will be restored after all records have been processed.
+      --retry-base-interval int             Set the initial interval for a retry (in ms) when data is sent to the Aerospike database
+                                            during a restore. This retry sequence is triggered by the following non-critical errors:
+                                            AEROSPIKE_NO_AVAILABLE_CONNECTIONS_TO_NODE,
+                                            AEROSPIKE_TIMEOUT,
+                                            AEROSPIKE_DEVICE_OVERLOAD,
+                                            AEROSPIKE_NETWORK_ERROR,
+                                            AEROSPIKE_SERVER_NOT_AVAILABLE,
+                                            AEROSPIKE_BATCH_FAILED,
+                                            AEROSPIKE_MAX_ERROR_RATE.
+                                            This base timeout value is also used as the interval multiplied by --retry-multiplier to increase
+                                            the timeout value between retry attempts. (default 1000)
+      --retry-multiplier float              Increases the delay between subsequent retry attempts for the errors listed under --retry-base-interval.
+                                            The actual delay is calculated as: retry-base-interval * (retry-multiplier ^ attemptNumber) (default 1)
+      --retry-max-attempts uint             Set the maximum number of retry attempts for the errors listed under --retry-base-interval.
+                                            The default is 0, indicating no retries will be performed
+      --validate[=true|false]               Validate backup files without restoring.
+      --apply-metadata-last[=true|false]    Defines when to restore metadata (secondary indexes and UDFs).
+                                            If set to true, metadata from separate file will be restored after all records have been processed.
 
 Compression Flags:
   -z, --compress string         Enables decompressing of backup files using the specified compression algorithm.
@@ -241,7 +241,7 @@ Example: absctl restore --azure-account-name secrets:resource1:azaccount
                                     Requires --sa-key-file and --sa-ca-file.
       --sa-key-file string          Path to a client private key file for mutual TLS authentication.
                                     Requires --sa-cert-file and --sa-ca-file.
-      --sa-is-base64                Whether Secret Agent responses are Base64 encoded.
+      --sa-is-base64[=true|false]   Whether Secret Agent responses are Base64 encoded.
 
 AWS Storage Flags:
 For S3, the storage bucket name must be set with the --s3-bucket-name flag.
