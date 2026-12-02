@@ -185,13 +185,3 @@ func elapsedSince(startTime, now time.Time) time.Duration {
 
 	return now.Sub(startTime)
 }
-
-// jobDuration returns how long the job took, and whether the cluster reported both
-// ends of it: the finish time is only set once the job reaches a terminal state.
-func jobDuration(startTime, finishTime time.Time) (time.Duration, bool) {
-	if startTime.IsZero() || finishTime.IsZero() || finishTime.Before(startTime) {
-		return 0, false
-	}
-
-	return finishTime.Sub(startTime), true
-}

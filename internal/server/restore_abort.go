@@ -131,7 +131,7 @@ func (s *Service) waitForRestoreAbort(
 	// The pre-abort check has seen the job running, so a job this wait never finds is one
 	// the cluster stopped reporting.
 	w := s.newRestoreWatch(client, namespace, jobID, startedJobConfirmations,
-		func(context.Context, *infomodels.ResponseRestoreState, bool) error {
+		func(context.Context, *infomodels.ResponseRestoreState, bool, time.Time) error {
 			return restoreMissingError(namespace, jobID, true)
 		})
 
@@ -182,7 +182,7 @@ func (s *Service) runningRestore(
 
 	// A job that never turns up leaves status nil, which is answered below.
 	w := s.newRestoreWatch(client, namespace, jobID, startedJobConfirmations,
-		func(context.Context, *infomodels.ResponseRestoreState, bool) error {
+		func(context.Context, *infomodels.ResponseRestoreState, bool, time.Time) error {
 			return nil
 		})
 

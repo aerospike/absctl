@@ -48,6 +48,10 @@ const (
 	testBackupIDLabel        = "Backup ID"
 	testSegmentsParsedLabel  = "Segments Parsed"
 	testCommitRecordLabel    = "Commit Record"
+	testCommitStateLabel     = "Commit State"
+	testBackupStatusLabel    = "Backup Status"
+	testBackupNamespaceLabel = "Backup Namespace"
+	testEmptyNamespacesLabel = "Empty Namespaces"
 	testTotalManifestsLabel  = "Total Manifests"
 	testRecordsTotalLabel    = "Records Total"
 	testTotalSegmentsLabel   = "Total Segments"
@@ -348,6 +352,60 @@ func TestPrintServerValidationReport(t *testing.T) {
 	}
 }
 
+// TestPrintServerValidationReportPrintable pins down that every field the validation
+// report reads from object storage loses its control characters before it reaches the
+// terminal.
+//
+// The test is not parallel: the printer writes to a package level writer that
+// captureOutput swaps.
+func TestPrintServerValidationReportPrintable(t *testing.T) {
+	// Every field the report reads from the bucket gets a value of its own behind the
+	// escape, so that each label is checked for its own field.
+	tests := []struct {
+		label  string
+		poison func(r *sModels.ValidationReport, value string)
+	}{
+		{label: testBackupIDLabel, poison: func(r *sModels.ValidationReport, v string) { r.BackupID = v }},
+		{label: testCommitRecordLabel, poison: func(r *sModels.ValidationReport, v string) { r.Commit.Path = v }},
+		{label: testCommitStateLabel, poison: func(r *sModels.ValidationReport, v string) { r.Commit.State = v }},
+		{label: testBackupStatusLabel, poison: func(r *sModels.ValidationReport, v string) { r.Commit.Status = v }},
+		{label: metricBackupPolicy, poison: func(r *sModels.ValidationReport, v string) { r.Commit.BackupPolicy = v }},
+		{
+			label:  metricConsistency,
+			poison: func(r *sModels.ValidationReport, v string) { r.Commit.AchievedConsistency = v },
+		},
+		{label: metricFallbackReason, poison: func(r *sModels.ValidationReport, v string) { r.Commit.FallbackReason = v }},
+		{label: testBackupNamespaceLabel, poison: func(r *sModels.ValidationReport, v string) { r.Commit.Namespace = v }},
+		{label: metricBackupType, poison: func(r *sModels.ValidationReport, v string) { r.Commit.BackupType = v }},
+		{
+			label:  testEmptyNamespacesLabel,
+			poison: func(r *sModels.ValidationReport, v string) { r.EmptyNamespaces = []string{v} },
+		},
+		{
+			// The refusal quotes what the commit record says.
+			label:  testRefusalLabel,
+			poison: func(r *sModels.ValidationReport, v string) { r.Commit.Refusal = errors.New(v) },
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.label, func(t *testing.T) {
+			value := fieldValue(tt.label)
+
+			r := newSampleValidationReport()
+			r.Commit = newCommitReport()
+			tt.poison(r, testListEscape+value)
+
+			output := captureOutput(t, func() {
+				printServerValidationReport(r, "")
+			})
+
+			assert.NotContains(t, output, testEscapeByte)
+			assert.Contains(t, output, indent(tt.label)+testListEscapeShown+value)
+		})
+	}
+}
+
 func TestPrintServerValidationReportRouting(t *testing.T) {
 	r := newSampleValidationReport()
 
@@ -399,16 +457,16 @@ func TestServerValidationReportFieldsAgree(t *testing.T) {
 		{"Issues", "issues"},
 		{testIssuesFileLabel, "issues-file"},
 		{testCommitRecordLabel, "commit-record"},
-		{"Commit State", "commit-state"},
-		{"Backup Status", "backup-status"},
-		{"Backup Policy", "backup-policy"},
-		{"Achieved Consistency", "achieved-consistency"},
-		{"Fallback Reason", "fallback-reason"},
-		{"Backup Namespace", "backup-namespace"},
-		{"Backup Type", "backup-type"},
+		{testCommitStateLabel, "commit-state"},
+		{testBackupStatusLabel, "backup-status"},
+		{metricBackupPolicy, "backup-policy"},
+		{metricConsistency, "achieved-consistency"},
+		{metricFallbackReason, "fallback-reason"},
+		{testBackupNamespaceLabel, "backup-namespace"},
+		{metricBackupType, "backup-type"},
 		{"Validated For Restore", "validated-for-restore"},
 		{"Change Stream Skipped", "change-stream-skipped"},
-		{"Empty Namespaces", "empty-namespaces"},
+		{testEmptyNamespacesLabel, "empty-namespaces"},
 		{testRefusalLabel, "restore-refusal"},
 		{testTotalManifestsLabel, "total-manifests"},
 		{"Checked Manifests", "checked-manifests"},

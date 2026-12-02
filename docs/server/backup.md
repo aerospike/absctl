@@ -15,6 +15,14 @@ stops the reporting only; use the abort command to stop the backup.
 With --async the command returns as soon as the cluster accepts
 the backup.
 
+When the job ends, the command prints a report. If the cluster does not
+report when the job finished, the duration in the report is approximate:
+it is measured up to when the command saw the job end, rounded to the
+second, and marked with "~" in the text report (the JSON log carries the
+same value without the mark). When the command cannot tell when the job
+ended, such as for a job it never saw running, the text report shows the
+duration as "-" and the JSON log leaves it out.
+
 ### Supported flags
 ```bash
 
@@ -236,6 +244,14 @@ Show the progress of a backup
 
 Show the progress of a currently running server-integrated backup.
 
+When the job ends, the command prints a report. If the cluster does not
+report when the job finished, the duration in the report is approximate:
+it is measured up to when the command saw the job end, rounded to the
+second, and marked with "~" in the text report (the JSON log carries the
+same value without the mark). When the command cannot tell when the job
+ended, such as for a job it never saw running, the text report shows the
+duration as "-" and the JSON log leaves it out.
+
 ### Supported flags
 ```bash
 
@@ -383,20 +399,20 @@ General Flags:
       --config string           Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
 
 Backup Flags:
-      --sample-size int      Number of segments for random validation. 0 means validate all segments. (default 10000)
-      --backup-id string     Backup id
-      --path string          Key prefix in the bucket the backup was written under.
-                             Must match the --path the backup was started with.
-      --parse-segments       Parse every checked segment record by record and count the records it holds.
-                             Without it, segments are checked against the size and checksum their manifest records,
-                             and records are counted from the manifests only. Parsing costs more CPU and memory.
-      --issues-file string   Regular file to write the issues found by validation to, one JSON object per line.
-                             The file is created only when an issue is found, and overwritten if it exists.
-                             A run that finds no issue leaves an existing file untouched, so check the
-                             report rather than whether the file exists.
-                             Default: <backup-id>-validation-<UTC timestamp>.jsonl in the current directory,
-                             or in the temporary directory when the current one cannot be written to;
-                             an existing file of that name is not overwritten, a random suffix is added instead.
+      --sample-size int               Number of segments for random validation. 0 means validate all segments. (default 10000)
+      --backup-id string              Backup id
+      --path string                   Key prefix in the bucket the backup was written under.
+                                      Must match the --path the backup was started with.
+      --parse-segments[=true|false]   Parse every checked segment record by record and count the records it holds.
+                                      Without it, segments are checked against the size and checksum their manifest records,
+                                      and records are counted from the manifests only. Parsing costs more CPU and memory.
+      --issues-file string            Regular file to write the issues found by validation to, one JSON object per line.
+                                      The file is created only when an issue is found, and overwritten if it exists.
+                                      A run that finds no issue leaves an existing file untouched, so check the
+                                      report rather than whether the file exists.
+                                      Default: <backup-id>-validation-<UTC timestamp>.jsonl in the current directory,
+                                      or in the temporary directory when the current one cannot be written to;
+                                      an existing file of that name is not overwritten, a random suffix is added instead.
 
 AWS Storage Flags:
 For S3, the storage bucket name must be set with the --s3-bucket-name flag.

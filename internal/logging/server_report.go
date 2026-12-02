@@ -76,7 +76,7 @@ func printGeneralMetrics(r *sModels.ValidationReport, issuesFile string) {
 	c := &r.Commit
 
 	printMetric("Result", validationResult(r))
-	printMetric("Backup ID", r.BackupID)
+	printMetric("Backup ID", printable(r.BackupID))
 	printMetric("Segments Parsed", r.SegmentsParsed)
 	printMetric("Issues", r.Issues)
 
@@ -84,21 +84,21 @@ func printGeneralMetrics(r *sModels.ValidationReport, issuesFile string) {
 		printMetric("Issues File", issuesFile)
 	}
 
-	printMetric("Commit Record", c.Path)
-	printMetric("Commit State", c.State)
-	printMetric("Backup Status", c.Status)
-	printMetric("Backup Policy", c.BackupPolicy)
-	printMetric("Achieved Consistency", c.AchievedConsistency)
-	printMetric("Fallback Reason", c.FallbackReason)
-	printMetric("Backup Namespace", c.Namespace)
-	printMetric("Backup Type", c.BackupType)
+	printMetric("Commit Record", printable(c.Path))
+	printMetric("Commit State", printable(c.State))
+	printMetric("Backup Status", printable(c.Status))
+	printMetric("Backup Policy", printable(c.BackupPolicy))
+	printMetric("Achieved Consistency", printable(c.AchievedConsistency))
+	printMetric("Fallback Reason", printable(c.FallbackReason))
+	printMetric("Backup Namespace", printable(c.Namespace))
+	printMetric("Backup Type", printable(c.BackupType))
 	printMetric("Validated For Restore", validatedRestore(c))
 	printMetric("Change Stream Skipped", c.ChangeStreamSkipped)
-	printMetric("Empty Namespaces", strings.Join(r.EmptyNamespaces, ", "))
+	printMetric("Empty Namespaces", printable(strings.Join(r.EmptyNamespaces, ", ")))
 
 	// A restore refusing the backup fails it even when every segment reads back.
 	if c.Refusal != nil {
-		printMetric("Restore Refusal", c.Refusal)
+		printMetric("Restore Refusal", printable(c.Refusal.Error()))
 	}
 }
 

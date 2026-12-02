@@ -107,7 +107,7 @@ func (s *Service) validateBackup(ctx context.Context, streamer segvalidator.Stre
 	var wg sync.WaitGroup
 
 	wg.Go(func() {
-		s.reportValidationProgress(progressCtx, v, time.Now())
+		s.reportValidationProgress(progressCtx, v, s.backupCfg.Validation.JobID, time.Now())
 	})
 
 	report, err := v.Validate(ctx, s.backupCfg.Validation.SampleSize)
