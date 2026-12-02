@@ -22,6 +22,14 @@ only, and the restore starts once the storage is cleared anyway.
 With --async the command returns as soon as the cluster accepts the
 restore and does not wait for the clear.
 
+When the job ends, the command prints a report. If the cluster does not
+report when the job finished, the duration in the report is approximate:
+it is measured up to when the command saw the job end, rounded to the
+second, and marked with "~" in the text report (the JSON log carries the
+same value without the mark). When the command cannot tell when the job
+ended, such as for a job it never saw running, the text report shows the
+duration as "-" and the JSON log leaves it out.
+
 ### Supported flags
 ```bash
 
@@ -166,6 +174,14 @@ Show the progress of a restore
 
 Show the progress of a server-integrated restore job.
 With --watch the progress is followed until the restore completes.
+
+When the job ends, the command prints a report. If the cluster does not
+report when the job finished, the duration in the report is approximate:
+it is measured up to when the command saw the job end, rounded to the
+second, and marked with "~" in the text report (the JSON log carries the
+same value without the mark). When the command cannot tell when the job
+ended, such as for a job it never saw running, the text report shows the
+duration as "-" and the JSON log leaves it out.
 
 ### Supported flags
 ```bash

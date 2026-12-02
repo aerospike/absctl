@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/aerospike/absctl/internal/models"
@@ -73,7 +74,9 @@ func (s *Service) startRestore(ctx context.Context, client restoreStarter) error
 		return err
 	}
 
-	if err := s.checkRestoreBackupsExist(ctx, s3Client); err != nil {
+	// The manifests are kept for the report the restore ends with.
+	backups, err := s.checkRestoreBackupsExist(ctx, s3Client)
+	if err != nil {
 		return err
 	}
 
@@ -100,14 +103,15 @@ func (s *Service) startRestore(ctx context.Context, client restoreStarter) error
 
 	// As with the backup, watching the restore only reads its status: leaving the watch
 	// does not stop the restore, and "snapshot-restore abort" is the only thing that does.
-	return s.reportRestoreProgress(ctx, client, start.Namespace, jobID, followStartedJob)
+	return s.reportRestoreProgress(ctx, client, start.Namespace, jobID, backups, followStartedJob)
 }
 
 // checkRestoreBackupsExist validates that every backup of the restore exists and is
 // complete, and that the policy can restore their consistency. The first backup is read
 // from under the path, and the incremental backups that follow it from under the
-// incremental path, when one is set.
-func (s *Service) checkRestoreBackupsExist(ctx context.Context, client s3API) error {
+// incremental path, when one is set. It returns the manifests of the backups, in the
+// order of the request.
+func (s *Service) checkRestoreBackupsExist(ctx context.Context, client s3API) ([]servermodels.Metadata, error) {
 	start := s.restoreCfg.Start
 	bucket := s.restoreCfg.AwsS3.BucketName
 
@@ -125,15 +129,21 @@ func (s *Service) checkRestoreBackupsExist(ctx context.Context, client s3API) er
 
 	full, err := s.checkBackupsExist(ctx, client, bucket, prefix, ids[:1])
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	incremental, err := s.checkBackupsExist(ctx, client, bucket, incrementalPrefix, ids[1:])
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	return checkBackupsConsistency(start.RestorePolicy(), append(full, incremental...))
+	backups := slices.Concat(full, incremental)
+
+	if err := checkBackupsConsistency(start.RestorePolicy(), backups); err != nil {
+		return nil, err
+	}
+
+	return backups, nil
 }
 
 // restoreRequest maps the restore configuration onto the request the cluster is sent.

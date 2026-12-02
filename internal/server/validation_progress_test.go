@@ -108,12 +108,13 @@ func TestValidationSnapshotPrint(t *testing.T) {
 	// Long enough ago for the time left to be projected.
 	start := now.Add(-time.Hour)
 
-	require.True(t, printer.Print(t.Context(), validationSnapshot(&progress, start), now))
+	require.True(t, printer.Print(t.Context(), validationSnapshot(&progress, testJobID, start), now))
 
 	line := buf.String()
 
 	for _, want := range []string{
 		msgValidationProgress,
+		logJobBackupID,
 		"stage=" + validationStageChecking,
 		"checked-segments=25",
 		"skipped-segments=5",
@@ -124,11 +125,10 @@ func TestValidationSnapshotPrint(t *testing.T) {
 		assert.Contains(t, line, want)
 	}
 
-	// A validation run has no record rate, the backup id is printed once before the
-	// run, and the inner counts of the run say nothing a user acts on.
+	// A validation run has no record rate, and the inner counts of the run say nothing
+	// a user acts on.
 	for _, notWant := range []string{
 		testRateAttr,
-		"backup-id=",
 		"segments-to-check=",
 		"segments-to-check-estimated=",
 		"directories-counted=",
@@ -236,7 +236,7 @@ func TestReportValidationProgress(t *testing.T) {
 		var wg sync.WaitGroup
 
 		wg.Go(func() {
-			svc.reportValidationProgress(ctx, v, time.Now())
+			svc.reportValidationProgress(ctx, v, testJobID, time.Now())
 		})
 
 		// Nothing is printed before the first poll, nor while the run got nowhere.
@@ -260,6 +260,8 @@ func TestReportValidationProgress(t *testing.T) {
 
 		assert.Equal(t, 1, strings.Count(logs.String(), msgValidationProgress))
 		assert.NotContains(t, logs.String(), testRateAttr)
+		// The line names the backup the loop was given.
+		assert.Contains(t, logs.String(), logJobBackupID)
 
 		// The run keeps being polled, and printed as it advances, while it goes on.
 		looks := v.Looks()

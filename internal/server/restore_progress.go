@@ -22,13 +22,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aerospike/absctl/internal/logging"
 	"github.com/aerospike/backup-go/pkg/asinfo"
 	infomodels "github.com/aerospike/backup-go/pkg/asinfo/models"
+	servermodels "github.com/aerospike/backup-go/pkg/server/lister/models"
 )
 
 const (
-	// msgRestoreComplete announces a finished restore.
-	msgRestoreComplete = "restore complete"
+	// msgFailedRecords warns about a restore that completed although some of its records
+	// were not written, which a fuzzy restore that ignores record errors tolerates.
+	msgFailedRecords = "restore completed with records that failed to restore"
 
 	// msgOpenHint tells how to release the namespace a cold restore that failed or was
 	// aborted keeps closed to clients. It takes the command to run, see restoreCommand.
@@ -90,7 +93,8 @@ func (s *Service) restoreProgress(ctx context.Context, client restoreStatusGette
 		mode = followJob
 	}
 
-	return s.reportRestoreProgress(ctx, client, progress.Namespace, progress.JobID, mode)
+	// The command names the job only, so it does not know which backups the job restores.
+	return s.reportRestoreProgress(ctx, client, progress.Namespace, progress.JobID, nil, mode)
 }
 
 // restoreStatusGetter is the part of the info client that reads the status of a restore.
@@ -125,7 +129,7 @@ func (s *Service) newRestoreWatch(
 	client restoreStatusGetter,
 	namespace, jobID string,
 	unseenLookups int,
-	missing func(ctx context.Context, last *infomodels.ResponseRestoreState, seen bool) error,
+	missing func(ctx context.Context, last *infomodels.ResponseRestoreState, seen bool, missedSince time.Time) error,
 ) *jobWatch[*infomodels.ResponseRestoreState] {
 	return &jobWatch[*infomodels.ResponseRestoreState]{
 		logger:        s.logger,
@@ -146,8 +150,8 @@ func (s *Service) newRestoreWatch(
 // restoreMissingError.
 func missingRestore(
 	namespace, jobID string,
-) func(context.Context, *infomodels.ResponseRestoreState, bool) error {
-	return func(_ context.Context, _ *infomodels.ResponseRestoreState, seen bool) error {
+) func(context.Context, *infomodels.ResponseRestoreState, bool, time.Time) error {
+	return func(_ context.Context, _ *infomodels.ResponseRestoreState, seen bool, _ time.Time) error {
 		return restoreMissingError(namespace, jobID, seen)
 	}
 }
@@ -174,10 +178,14 @@ func restoreMissingError(namespace, jobID string, seen bool) error {
 // A job is missing from the status the same way as a backup job is, see
 // reportBackupProgress, except that the cluster keeps the state of a finished restore
 // job, so a job that stops reporting has not completed, see missingRestore.
+//
+// A job that reaches a terminal state ends with the restore report, which lists backups,
+// the manifests of the backups the job restores, when the caller knows them.
 func (s *Service) reportRestoreProgress(
 	ctx context.Context,
 	client restoreStatusGetter,
 	namespace, jobID string,
+	backups []servermodels.Metadata,
 	mode progressMode,
 ) error {
 	printer := newProgressPrinter(s.logger, msgRestoreProgress)
@@ -187,6 +195,9 @@ func (s *Service) reportRestoreProgress(
 		// is pending.
 		clearReported bool
 		clock         hydrationClock
+		// sawRunning is set once the watch has read the job before it ended, see
+		// detectedEnd.
+		sawRunning bool
 	)
 
 	w := s.newRestoreWatch(client, namespace, jobID, mode.unseenLookups(),
@@ -199,23 +210,14 @@ func (s *Service) reportRestoreProgress(
 
 		printer.Print(ctx, snap, now)
 
-		switch status.State {
-		case infomodels.RestoreStateComplete:
-			s.logRestoreComplete(status)
+		if terminalRestoreStates[status.State] {
+			// A restore has no stage that tells it is close to its end, so one read again
+			// after a gap may have ended at any time in it.
+			detected := detectedEnd(now, w.gapSince, sawRunning, false)
+			times := finishedJobTimes(status.StartTime, status.FinishTime, detected)
+			s.reportRestore(namespace, jobID, status, times, backups)
 
-			return true, 0, nil
-		case infomodels.RestoreStateFailed:
-			if status.Kind == infomodels.RestoreKindCold {
-				s.logOpenHint(namespace, jobID)
-			}
-
-			return true, 0, restoreTerminalError(errRestoreFailed, namespace, jobID, status.ErrorReason)
-		case infomodels.RestoreStateAborted:
-			if status.Kind == infomodels.RestoreKindCold {
-				s.logOpenHint(namespace, jobID)
-			}
-
-			return true, 0, restoreTerminalError(errRestoreAborted, namespace, jobID, status.ErrorReason)
+			return true, 0, s.restoreOutcome(namespace, jobID, status)
 		}
 
 		clearRequired := status.Clear == infomodels.ClearStateRequired &&
@@ -236,6 +238,7 @@ func (s *Service) reportRestoreProgress(
 		}
 
 		clearReported = clearRequired
+		sawRunning = true
 
 		// A cold restore held before its hydration waits for the operator, which takes
 		// seconds at least, and its progress stays at zero, which the progress pacing
@@ -250,16 +253,64 @@ func (s *Service) reportRestoreProgress(
 	return w.run(ctx)
 }
 
-// logRestoreComplete announces a restore the cluster reported as finished, and says how
-// long the job took when the cluster reported both ends of it.
-func (s *Service) logRestoreComplete(status *infomodels.ResponseRestoreState) {
-	attrs := []any{slog.String("job-id", status.JobID)}
+// reportRestore prints the report of the restore job jobID of namespace, which reached a
+// terminal state. The job is named by the caller rather than by the merged status, which
+// leaves them empty when every node reports a stub row. times are when the job ran, see
+// finishedJobTimes, and backups are the manifests of the restored backups, empty when the
+// caller does not know them.
+func (s *Service) reportRestore(
+	namespace, jobID string,
+	status *infomodels.ResponseRestoreState,
+	times logging.JobTimes,
+	backups []servermodels.Metadata,
+) {
+	logging.ReportServerRestore(&logging.ServerRestoreReport{
+		JobID:     jobID,
+		Namespace: namespace,
+		Kind:      string(status.Kind),
+		Result:    restoreStateLabel(status),
+		Times:     times,
+		Backups:   backups,
+	}, s.restoreCfg.App.LogJSON, s.logger)
+}
 
-	if duration, ok := jobDuration(status.StartTime, status.FinishTime); ok {
-		attrs = append(attrs, slog.String("duration", duration.Round(time.Second).String()))
+// restoreOutcome follows up on the report of the restore job jobID of namespace, and
+// returns the error the watch ends with. status is in one of the terminalRestoreStates.
+// A failed or aborted cold restore keeps the namespace closed to clients, so it is
+// followed by how to release it.
+func (s *Service) restoreOutcome(namespace, jobID string, status *infomodels.ResponseRestoreState) error {
+	var outcome error
+
+	switch status.State {
+	case infomodels.RestoreStateComplete:
+		s.warnFailedRecords(jobID, status)
+
+		return nil
+	case infomodels.RestoreStateAborted:
+		outcome = errRestoreAborted
+	default:
+		// RestoreStateFailed, the last of the terminalRestoreStates.
+		outcome = errRestoreFailed
 	}
 
-	s.logger.Info(msgRestoreComplete, attrs...)
+	if status.Kind == infomodels.RestoreKindCold {
+		s.logOpenHint(namespace, jobID)
+	}
+
+	return restoreTerminalError(outcome, namespace, jobID, status.ErrorReason)
+}
+
+// warnFailedRecords warns about a complete restore that reports records it failed to
+// write. Only the counter of a status that reports some is trusted: a job row that lost its
+// counters reports zero, which is not taken as proof that every record was written.
+func (s *Service) warnFailedRecords(jobID string, status *infomodels.ResponseRestoreState) {
+	if status.Failed == 0 {
+		return
+	}
+
+	s.logger.Warn(msgFailedRecords,
+		slog.String("job-id", jobID),
+		slog.Uint64("failed-records", status.Failed))
 }
 
 // logOpenHint tells how to release the namespace a failed or aborted cold restore keeps

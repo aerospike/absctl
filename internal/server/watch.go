@@ -150,11 +150,19 @@ type jobWatch[S any] struct {
 	vanished func(last S, misses int) bool
 	// missing decides how the watch ends once the job is accepted as missing. seen tells
 	// a job that was reported before from one that never was; last is the zero value in
-	// the latter case.
-	missing func(ctx context.Context, last S, seen bool) error
+	// the latter case. missedSince is when the first of the lookups that missed the job
+	// in a row started: a job that was reported before was gone by then, while the miss
+	// itself is known only once the lookup is done retrying.
+	missing func(ctx context.Context, last S, seen bool, missedSince time.Time) error
 	// describe names the state of a status in the lines logged while the job is missing.
 	// It is optional.
 	describe func(status S) string
+
+	// gapSince is set by the watch before each call of handle: when the first of the
+	// lookups that missed the job right before the status handle is given started, or
+	// zero when the lookup before that status found the job. A job read again after such
+	// a gap may have moved on at any time in it.
+	gapSince time.Time
 }
 
 // run follows the job until handle says the watch is over, the job is accepted as
@@ -168,8 +176,10 @@ func (w *jobWatch[S]) run(ctx context.Context) error {
 		// last is the status read most recently, and seen says whether there is one.
 		last S
 		seen bool
-		// misses counts the lookups in a row that did not find the job.
-		misses int
+		// misses counts the lookups in a row that did not find the job, and missedSince
+		// is when the first of them started.
+		misses      int
+		missedSince time.Time
 	)
 
 	if w.initial != nil {
@@ -177,6 +187,7 @@ func (w *jobWatch[S]) run(ctx context.Context) error {
 	}
 
 	for {
+		lookupStarted := time.Now()
 		status, err := w.lookup(ctx)
 
 		switch {
@@ -185,8 +196,12 @@ func (w *jobWatch[S]) run(ctx context.Context) error {
 		case err != nil:
 			misses++
 
+			if misses == 1 {
+				missedSince = lookupStarted
+			}
+
 			if w.gone(last, seen, misses) {
-				return w.missing(ctx, last, seen)
+				return w.missing(ctx, last, seen, missedSince)
 			}
 
 			w.logStatusGap(last, seen, misses)
@@ -196,6 +211,11 @@ func (w *jobWatch[S]) run(ctx context.Context) error {
 			}
 
 			continue
+		}
+
+		w.gapSince = time.Time{}
+		if misses > 0 {
+			w.gapSince = missedSince
 		}
 
 		last, seen, misses = status, true, 0

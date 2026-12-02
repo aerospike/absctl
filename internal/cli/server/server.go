@@ -274,6 +274,11 @@ func printSubcommandHelp(doc SubcommandDoc) {
 	for _, sec := range doc.Sections {
 		printSection(sec.Title, sec.FlagSets...)
 	}
+
+	if doc.Note != "" {
+		fmt.Println()
+		fmt.Println(doc.Note)
+	}
 }
 
 // printHelpHeader writes the welcome banner, a matching underline and the

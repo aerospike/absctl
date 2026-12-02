@@ -208,6 +208,7 @@ func setHelpRestoreStart(
 	doc := SubcommandDoc{
 		Usage:    flags.SectionTextUsageRestoreStart,
 		Sections: restoreStartHelpSections(startFS, objectStoreFS, common),
+		Note:     textReportDuration,
 	}
 
 	cmd.SetHelpFunc(func(_ *cobra.Command, _ []string) {
@@ -226,8 +227,10 @@ type restoreSubcommand struct {
 	// usage is the line the help of the subcommand opens with.
 	usage   string
 	flagSet *pflag.FlagSet
-	// helpSections lays out the help of the subcommand.
+	// helpSections lays out the help of the subcommand, and helpNote ends it, see
+	// SubcommandDoc.Note.
 	helpSections func(fs *pflag.FlagSet, common commonFlagSets) []HelpSection
+	helpNote     string
 	// commands returns the configuration of the subcommand, parsed from its flags.
 	commands func() config.ServerRestoreCommands
 	// initErrMsg prefixes a failure to build the service. When it is empty, the failure
@@ -274,6 +277,7 @@ func newRestoreSubcommandCmd(rc *runCtx, rf *restoreCtx, sub *restoreSubcommand)
 	doc := SubcommandDoc{
 		Usage:    sub.usage,
 		Sections: sub.helpSections(sub.flagSet, common),
+		Note:     sub.helpNote,
 	}
 
 	cmd.SetHelpFunc(func(_ *cobra.Command, _ []string) {
@@ -293,6 +297,7 @@ func newRestoreProgressCmd(rc *runCtx, rf *restoreCtx) *cobra.Command {
 		usage:        flags.SectionTextUsageRestoreProgress,
 		flagSet:      rf.progress.NewFlagSet(),
 		helpSections: restoreProgressHelpSections,
+		helpNote:     textReportDuration,
 		commands: func() config.ServerRestoreCommands {
 			return config.ServerRestoreCommands{Progress: rf.progress.GetServerRestoreProgress()}
 		},

@@ -117,7 +117,7 @@ func (s *Service) waitForBackupAbort(
 	var outcome abortOutcome
 
 	w := s.newBackupWatch(client, jobID, startedJobConfirmations,
-		func(_ context.Context, last *infomodels.ResponseBackupState, seen bool) error {
+		func(_ context.Context, last *infomodels.ResponseBackupState, seen bool, _ time.Time) error {
 			if !seen {
 				return fmt.Errorf("%w: backup-id %s", errBackupStatusLost, jobID)
 			}
@@ -171,7 +171,7 @@ func (s *Service) backupIsRunning(
 
 	// A job that never turns up leaves status nil, which is answered below.
 	w := s.newBackupWatch(client, jobID, startedJobConfirmations,
-		func(context.Context, *infomodels.ResponseBackupState, bool) error {
+		func(context.Context, *infomodels.ResponseBackupState, bool, time.Time) error {
 			return nil
 		})
 

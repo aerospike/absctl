@@ -51,15 +51,27 @@ const (
 	ShortRestoreClear    = "Clear the namespace storage for a cold restore"
 )
 
+// textReportDuration describes the duration in the report a followed backup or restore
+// ends with. It ends the long descriptions and the help of the commands that print the
+// report.
+const textReportDuration = "When the job ends, the command prints a report. If the cluster does not\n" +
+	"report when the job finished, the duration in the report is approximate:\n" +
+	"it is measured up to when the command saw the job end, rounded to the\n" +
+	"second, and marked with \"~\" in the text report (the JSON log carries the\n" +
+	"same value without the mark). When the command cannot tell when the job\n" +
+	"ended, such as for a job it never saw running, the text report shows the\n" +
+	"duration as \"-\" and the JSON log leaves it out."
+
 // Long descriptions (cobra "Long" values).
 const (
 	LongBackupStart = "Start a server-integrated backup on the Aerospike cluster and\n" +
 		"follow its progress until it completes. Interrupting the command\n" +
 		"stops the reporting only; use the abort command to stop the backup.\n" +
 		"With --async the command returns as soon as the cluster accepts\n" +
-		"the backup."
+		"the backup.\n\n" + textReportDuration
 	LongBackupList     = "List available server-integrated backups from the configured storage."
-	LongBackupProgress = "Show the progress of a currently running server-integrated backup."
+	LongBackupProgress = "Show the progress of a currently running server-integrated backup.\n\n" +
+		textReportDuration
 	LongBackupValidate = "Validate available server-integrated backups from the configured storage."
 	LongRestoreStart   = "Start a server-integrated restore on the Aerospike cluster and\n" +
 		"follow its progress until it completes. Interrupting the command\n" +
@@ -72,9 +84,10 @@ const (
 		"for the clear with no time limit; interrupting it stops the waiting\n" +
 		"only, and the restore starts once the storage is cleared anyway.\n" +
 		"With --async the command returns as soon as the cluster accepts the\n" +
-		"restore and does not wait for the clear."
+		"restore and does not wait for the clear.\n\n" + textReportDuration
 	LongRestoreProgress = "Show the progress of a server-integrated restore job.\n" +
-		"With --watch the progress is followed until the restore completes."
+		"With --watch the progress is followed until the restore completes.\n\n" +
+		textReportDuration
 	LongBackupAbort = "Abort a server-integrated backup on the Aerospike cluster and wait\n" +
 		"until it stops. With --async the command returns as soon as the\n" +
 		"cluster accepts the abort."

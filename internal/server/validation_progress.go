@@ -37,13 +37,13 @@ type validationProgresser interface {
 	Progress() sModels.ValidationProgress
 }
 
-// reportValidationProgress logs the progress of the validation run v goes through,
-// started at start, until ctx is done. Lines are printed as the progress of backup
-// and restore jobs are: at the first look, on a stage change, as the run advances
-// enough to be worth a line, and on a heartbeat. Nothing is printed once the run is
-// over, as the report follows.
+// reportValidationProgress logs the progress of the validation run v goes through over
+// the backup backupID, started at start, until ctx is done. Lines are printed as the
+// progress of backup and restore jobs are: at the first look, on a stage change, as the
+// run advances enough to be worth a line, and on a heartbeat. Nothing is printed once
+// the run is over, as the report follows.
 func (s *Service) reportValidationProgress(
-	ctx context.Context, v validationProgresser, start time.Time,
+	ctx context.Context, v validationProgresser, backupID string, start time.Time,
 ) {
 	printer := newProgressPrinter(s.logger, msgValidationProgress)
 
@@ -59,7 +59,7 @@ func (s *Service) reportValidationProgress(
 
 		now := time.Now()
 		progress := v.Progress()
-		snap := validationSnapshot(&progress, start)
+		snap := validationSnapshot(&progress, backupID, start)
 
 		// A run that has not got anywhere yet has nothing to say.
 		if validationStarted(&progress) {
@@ -70,14 +70,16 @@ func (s *Service) reportValidationProgress(
 	}
 }
 
-// validationSnapshot is the progress of a validation run as the progress printer
-// takes it. A run has no record rate: it checks segments, and the records it reads,
-// if any, say nothing of how far it is.
-func validationSnapshot(p *sModels.ValidationProgress, start time.Time) *progressSnapshot {
+// validationSnapshot is the progress of a validation run over the backup backupID as
+// the progress printer takes it. The backup leads the line, as it does on the progress
+// of a backup job. A run has no record rate: it checks segments, and the records it
+// reads, if any, say nothing of how far it is.
+func validationSnapshot(p *sModels.ValidationProgress, backupID string, start time.Time) *progressSnapshot {
 	stage := validationStage(p)
 
 	return &progressSnapshot{
 		attrs: []any{
+			slog.String("backup-id", backupID),
 			slog.String("stage", stage),
 			slog.Int64("checked-segments", p.CheckedSegments),
 			slog.Int64("skipped-segments", p.SkippedSegments),

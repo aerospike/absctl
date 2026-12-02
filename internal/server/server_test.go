@@ -42,10 +42,21 @@ const (
 	logBackupEntry = "backup entry"
 	logOpenHint    = "released with"
 
+	// logBackupReport and logRestoreReport are the messages the reports of a finished
+	// job are logged under.
+	logBackupReport  = "backup report"
+	logRestoreReport = "restore report"
+
+	// logJobID and logJobBackupID name the job testJobID on a restore and on a backup
+	// line.
+	logJobID       = "job-id=" + testJobID
+	logJobBackupID = "backup-id=" + testJobID
+
 	// testBackupDuration is how long a finished job ran in the tests, and logDuration is
-	// how the completion line reports it.
+	// how the report says it. logDurationKey is any duration of a report.
 	testBackupDuration = time.Minute
 	logDuration        = "duration=1m0s"
+	logDurationKey     = "duration="
 
 	// testErrorReason stands for the reason the cluster gives for a terminal state.
 	testErrorReason = "storage unreachable"
@@ -66,6 +77,7 @@ const (
 	// Backup ids have the job id form, the only one a manifest is looked up by.
 	testRequestBackupID  = "261025T120000-ab12"
 	testRequestBackupID2 = "261025T130000-cd34"
+	testRequestBackupID3 = "261025T140000-ef56"
 	// testRequestBackupIDs is the list form a multi-backup restore is given.
 	testRequestBackupIDs = testRequestBackupID + "," + testRequestBackupID2
 	testMetadataKey      = testBackupPath + "/" + testRequestBackupID
@@ -75,10 +87,12 @@ const (
 // errBoom stands for any failure that is not a missing job or a missing manifest.
 var errBoom = errors.New("boom")
 
-// statusAnswer is a single canned answer of fakeInfoClient.
+// statusAnswer is a single canned answer of fakeInfoClient. delay is how long the answer
+// takes, such as the retries the info client makes before it reports a job as missing.
 type statusAnswer struct {
 	status *infomodels.ResponseBackupState
 	err    error
+	delay  time.Duration
 }
 
 // fakeInfoClient replays canned answers to the status lookups, one per call, and keeps
@@ -96,6 +110,8 @@ type fakeInfoClient struct {
 	answers    []statusAnswer
 	repeatLast bool
 	calls      int
+	// callTimes are when the status lookups were made.
+	callTimes []time.Time
 
 	abortErr   error
 	abortJobID string
@@ -135,6 +151,7 @@ func (f *fakeInfoClient) GetBackupStatus(
 ) (*infomodels.ResponseBackupState, error) {
 	call := f.calls
 	f.calls++
+	f.callTimes = append(f.callTimes, time.Now())
 
 	if call >= len(f.answers) {
 		if !f.repeatLast || len(f.answers) == 0 {
@@ -143,6 +160,8 @@ func (f *fakeInfoClient) GetBackupStatus(
 
 		call = len(f.answers) - 1
 	}
+
+	time.Sleep(f.answers[call].delay)
 
 	return f.answers[call].status, f.answers[call].err
 }
@@ -158,6 +177,8 @@ func (f *fakeInfoClient) AbortBackup(_ context.Context, jobID string) error {
 type restoreAnswer struct {
 	status *infomodels.ResponseRestoreState
 	err    error
+	// delay is how long the answer takes, see statusAnswer.
+	delay time.Duration
 }
 
 // fakeRestoreInfoClient is the restore counterpart of fakeInfoClient: it replays canned
@@ -170,6 +191,8 @@ type fakeRestoreInfoClient struct {
 	answers    []restoreAnswer
 	repeatLast bool
 	calls      int
+	// callTimes are when the status lookups were made.
+	callTimes []time.Time
 
 	abortErr       error
 	abortNamespace string
@@ -233,6 +256,7 @@ func (f *fakeRestoreInfoClient) GetRestoreStatus(
 
 	call := f.calls
 	f.calls++
+	f.callTimes = append(f.callTimes, time.Now())
 
 	if call >= len(f.answers) {
 		if !f.repeatLast || len(f.answers) == 0 {
@@ -241,6 +265,8 @@ func (f *fakeRestoreInfoClient) GetRestoreStatus(
 
 		call = len(f.answers) - 1
 	}
+
+	time.Sleep(f.answers[call].delay)
 
 	return f.answers[call].status, f.answers[call].err
 }
@@ -488,6 +514,7 @@ func newTestService(t *testing.T) (*Service, *bytes.Buffer) {
 			AwsS3: &models.AwsS3{BucketName: testBucket},
 		},
 		restoreCfg: &config.ServerRestoreServiceConfig{
+			App:          &models.App{LogJSON: true},
 			Abort:        &models.ServerRestoreAbort{Namespace: testNamespace, JobID: testJobID},
 			Open:         &models.ServerRestoreOpen{Namespace: testNamespace, JobID: testJobID},
 			ClearStorage: &models.ServerRestoreClearStorage{Namespace: testNamespace, JobID: testJobID},

@@ -201,6 +201,7 @@ func setHelpBackupStart(
 	doc := SubcommandDoc{
 		Usage:    flags.SectionTextUsageBackupStart,
 		Sections: backupStartHelpSections(startFS, objectStoreFS, common),
+		Note:     textReportDuration,
 	}
 
 	cmd.SetHelpFunc(func(_ *cobra.Command, _ []string) {
@@ -330,6 +331,7 @@ func setHelpBackupProgress(cmd *cobra.Command, common commonFlagSets, progressFs
 	doc := SubcommandDoc{
 		Usage:    flags.SectionTextUsageBackupProgress,
 		Sections: backupProgressHelpSections(common, progressFs, awsFs),
+		Note:     textReportDuration,
 	}
 
 	cmd.SetHelpFunc(func(_ *cobra.Command, _ []string) {

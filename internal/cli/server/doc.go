@@ -33,6 +33,9 @@ type SubcommandDoc struct {
 	Long     string
 	Usage    string
 	Sections []HelpSection
+	// Note ends the help of the subcommand, after its flags. The generated docs carry it
+	// in Long instead.
+	Note string
 }
 
 func newCommonFlagSets(rc *runCtx) commonFlagSets {
