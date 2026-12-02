@@ -101,6 +101,7 @@ func NewService(
 			metadataRetryBase,
 			metadataRetryMultiplier,
 			metadataMaxRetries,
+			nil,
 		),
 		vanishedPollInterval: vanishedJobPollInterval,
 		statePollInterval:    statePollInterval,

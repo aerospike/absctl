@@ -165,6 +165,7 @@ func (r *Restore) InfoRetryPolicy() *models.RetryPolicy {
 		time.Duration(r.InfoRetryIntervalMilliseconds)*time.Millisecond,
 		r.InfoRetriesMultiplier,
 		r.InfoMaxRetries,
+		nil,
 	)
 }
 
@@ -175,6 +176,7 @@ func (r *Restore) WriteRetryPolicy() *models.RetryPolicy {
 		time.Duration(r.RetryBaseInterval)*time.Millisecond,
 		r.RetryMultiplier,
 		r.RetryMaxAttempts,
+		nil,
 	)
 }
 

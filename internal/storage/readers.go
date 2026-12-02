@@ -257,6 +257,7 @@ func newReadRetryPolicy(backoffMs int, multiplier float64, maxAttempts uint) *bM
 		time.Duration(backoffMs)*time.Millisecond,
 		multiplier,
 		maxAttempts,
+		nil,
 	)
 }
 

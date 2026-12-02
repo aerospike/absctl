@@ -29,7 +29,17 @@ const (
 	SectionTextUsageBackupStart = "\nUsage:\n  absctl snapshot-backup start [flags]"
 	SectionTextUsageBackupList  = "\nUsage:\n  absctl snapshot-backup list [flags]"
 	SectionTextUsageValidate    = "\nUsage:\n  absctl snapshot-backup validate [flags]" +
-		"\n\nValidation is done by the absctl tool; nothing is sent to the server."
+		"\n\nValidation is done by the absctl tool; nothing is sent to the server." +
+		"\n\nEvery checked segment is compared against the size and checksum its manifest records." +
+		"\nWith --parse-segments every checked segment is also parsed record by record and its" +
+		"\nrecords are counted, which costs more CPU and memory; without it, records are counted" +
+		"\nfrom the manifests only." +
+		"\n\nIssues found are written to the issues file (--issues-file), one JSON object per line. The file is" +
+		"\ncreated only when an issue is found." +
+		"\n\nRecord counts, from the manifests and from parsed segments, are not the number of" +
+		"\nrecords a restore writes: they add up the base round, the incremental round and the" +
+		"\nchange stream, which save the same record more than once, and a restore keeps one" +
+		"\ncopy of each."
 	SectionTextUsageBackupAbort     = "\nUsage:\n  absctl snapshot-backup abort [flags]"
 	SectionTextUsageBackupProgress  = "\nUsage:\n  absctl snapshot-backup progress [flags]"
 	SectionTextUsageRestoreProgress = "\nUsage:\n  absctl snapshot-restore progress [flags]"

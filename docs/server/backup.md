@@ -361,6 +361,19 @@ Usage:
 
 Validation is done by the absctl tool; nothing is sent to the server.
 
+Every checked segment is compared against the size and checksum its manifest records.
+With --parse-segments every checked segment is also parsed record by record and its
+records are counted, which costs more CPU and memory; without it, records are counted
+from the manifests only.
+
+Issues found are written to the issues file (--issues-file), one JSON object per line. The file is
+created only when an issue is found.
+
+Record counts, from the manifests and from parsed segments, are not the number of
+records a restore writes: they add up the base round, the incremental round and the
+change stream, which save the same record more than once, and a restore keeps one
+copy of each.
+
 General Flags:
   -Z, --help               Display help information.
   -v, --verbose            Enable more detailed logging.
@@ -370,10 +383,20 @@ General Flags:
       --config string      Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
 
 Backup Flags:
-      --sample-size int    Number of segments for random validation. 0 means validate all segments. (default 10000)
-      --backup-id string   Backup id
-      --path string        Key prefix in the bucket the backup was written under.
-                           Must match the --path the backup was started with.
+      --sample-size int      Number of segments for random validation. 0 means validate all segments. (default 10000)
+      --backup-id string     Backup id
+      --path string          Key prefix in the bucket the backup was written under.
+                             Must match the --path the backup was started with.
+      --parse-segments       Parse every checked segment record by record and count the records it holds.
+                             Without it, segments are checked against the size and checksum their manifest records,
+                             and records are counted from the manifests only. Parsing costs more CPU and memory.
+      --issues-file string   Regular file to write the issues found by validation to, one JSON object per line.
+                             The file is created only when an issue is found, and overwritten if it exists.
+                             A run that finds no issue leaves an existing file untouched, so check the
+                             report rather than whether the file exists.
+                             Default: <backup-id>-validation-<UTC timestamp>.jsonl in the current directory,
+                             or in the temporary directory when the current one cannot be written to;
+                             an existing file of that name is not overwritten, a random suffix is added instead.
 
 AWS Storage Flags:
 For S3, the storage bucket name must be set with the --s3-bucket-name flag.
@@ -660,6 +683,18 @@ validate:
   path: ""
   # Number of segments for random validation. 0 means validate all segments.
   sample-size: 10000
+  # Parse every checked segment record by record and count the records it holds.
+  # Without it, segments are checked against the size and checksum their manifest records,
+  # and records are counted from the manifests only. Parsing costs more CPU and memory.
+  parse-segments: false
+  # Regular file to write the issues found by validation to, one JSON object per line.
+  # The file is created only when an issue is found, and overwritten if it exists.
+  # A run that finds no issue leaves an existing file untouched, so check the
+  # report rather than whether the file exists.
+  # Default: <backup-id>-validation-<UTC timestamp>.jsonl in the current directory,
+  # or in the temporary directory when the current one cannot be written to;
+  # an existing file of that name is not overwritten, a random suffix is added instead.
+  issues-file: ""
 progress:
   # Backup id
   backup-id: backup-id-1

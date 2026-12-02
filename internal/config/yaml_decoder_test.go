@@ -103,6 +103,8 @@ validate:
   backup-id: 261025T120000-ab12
   path: backups/daily
   sample-size: 500
+  parse-segments: true
+  issues-file: issues.jsonl
 progress:
   backup-id: 261025T120000-ab12
   path: backups/daily
@@ -690,6 +692,8 @@ func TestDecodeServerBackupServiceConfig(t *testing.T) {
 				assert.Equal(t, testServerBackupID, cfg.Validation.JobID)
 				assert.Equal(t, testServerBackupKeyPrefix, cfg.Validation.Path)
 				assert.Equal(t, 500, cfg.Validation.SampleSize)
+				assert.True(t, cfg.Validation.ParseSegments)
+				assert.Equal(t, "issues.jsonl", cfg.Validation.IssuesFile)
 			},
 		},
 		{
