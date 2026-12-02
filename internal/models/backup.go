@@ -283,6 +283,7 @@ func (b *Backup) InfoRetryPolicy() *models.RetryPolicy {
 		time.Duration(b.InfoRetryIntervalMilliseconds)*time.Millisecond,
 		b.InfoRetriesMultiplier,
 		b.InfoMaxRetries,
+		nil,
 	)
 }
 

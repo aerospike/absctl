@@ -25,6 +25,7 @@ import (
 const (
 	testBackupJobID     = "backup-job-1"
 	testBackupKeyPrefix = "backups/daily"
+	testIssuesFile      = "issues.jsonl"
 )
 
 func TestServerBackup_NewFlagSet(t *testing.T) {
@@ -290,6 +291,8 @@ func TestServerBackupValidate_NewFlagSet(t *testing.T) {
 		"--sample-size", "5000",
 		"--backup-id", testBackupJobID,
 		"--path", testBackupKeyPrefix,
+		"--parse-segments",
+		"--issues-file", testIssuesFile,
 	}
 
 	err := flagSet.Parse(args)
@@ -300,6 +303,8 @@ func TestServerBackupValidate_NewFlagSet(t *testing.T) {
 	assert.Equal(t, 5000, result.SampleSize)
 	assert.Equal(t, testBackupJobID, result.JobID)
 	assert.Equal(t, testBackupKeyPrefix, result.Path)
+	assert.True(t, result.ParseSegments)
+	assert.Equal(t, testIssuesFile, result.IssuesFile)
 }
 
 func TestServerBackupValidate_NewFlagSet_DefaultValues(t *testing.T) {
@@ -316,6 +321,8 @@ func TestServerBackupValidate_NewFlagSet_DefaultValues(t *testing.T) {
 	assert.Equal(t, models.DefaultServerBackupValidateSampleSize, result.SampleSize)
 	assert.Equal(t, models.DefaultServerBackupJobID, result.JobID)
 	assert.Equal(t, models.DefaultServerBackupPath, result.Path)
+	assert.Equal(t, models.DefaultServerBackupValidateParseSegments, result.ParseSegments)
+	assert.Equal(t, models.DefaultServerBackupValidateIssuesFile, result.IssuesFile)
 }
 
 func TestServerBackupProgress_NewFlagSet(t *testing.T) {

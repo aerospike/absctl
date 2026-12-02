@@ -238,6 +238,14 @@ type ServerBackupValidate struct {
 	// SampleSize specifies the sample size limit for validation operations.
 	// Zero means that every segment is validated.
 	SampleSize int
+	// ParseSegments makes validation parse every checked segment record by record,
+	// on top of comparing its size and checksum against its manifest.
+	ParseSegments bool
+	// IssuesFile is the file the issues found by validation are written to. Empty
+	// means a file named after the backup id and the start time of the run, in the
+	// current directory, or in the temporary directory when the current one cannot be
+	// written to.
+	IssuesFile string
 }
 
 func (s *ServerBackupValidate) Validate() error {

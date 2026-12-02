@@ -56,6 +56,8 @@ type progressSnapshot struct {
 	ratio float64
 	// recsPerSec is the record rate the cluster reports for the job.
 	recsPerSec uint64
+	// noRate tells that the job has no record rate to report, so none is printed.
+	noRate bool
 	// startTime is zero when the cluster reported no usable start time.
 	startTime time.Time
 	// startRatio is the completion at startTime. It is zero unless the job is projected
@@ -107,9 +109,11 @@ func (p *progressPrinter) Print(ctx context.Context, snap *progressSnapshot, now
 	}
 
 	attrs := append(make([]any, 0, len(snap.attrs)+3), snap.attrs...)
-	attrs = append(attrs,
-		slog.Float64("pct", math.Round(snap.ratio*percentScale*pctPrecision)/pctPrecision),
-		slog.Uint64("rec/s", snap.recsPerSec))
+	attrs = append(attrs, slog.Float64("pct", math.Round(snap.ratio*percentScale*pctPrecision)/pctPrecision))
+
+	if !snap.noRate {
+		attrs = append(attrs, slog.Uint64("rec/s", snap.recsPerSec))
+	}
 
 	if remaining := estimates.RemainingTime(elapsed, projected); remaining > 0 {
 		attrs = append(attrs, slog.String("remaining", remaining.Round(time.Second).String()))

@@ -178,6 +178,9 @@ const (
 	DefaultServerBackupValidateSampleSize = 10000
 	DefaultServerBackupProgressWatch      = false
 	DefaultServerBackupRecordsPerSecond   = 0
+
+	DefaultServerBackupValidateParseSegments = false
+	DefaultServerBackupValidateIssuesFile    = ""
 	// Zero leaves the thread counts to the server default.
 	DefaultServerBackupParallelReaders       = 0
 	DefaultServerBackupParallelUploadThreads = 0

@@ -62,6 +62,8 @@ func TestDefaultServerBackupSections(t *testing.T) {
 	assert.Equal(t, models.DefaultServerBackupJobID, derefString(validate.JobID))
 	assert.Equal(t, models.DefaultServerBackupPath, derefString(validate.Path))
 	assert.Equal(t, models.DefaultServerBackupValidateSampleSize, derefInt(validate.SampleSize))
+	assert.Equal(t, models.DefaultServerBackupValidateParseSegments, derefBool(validate.ParseSegments))
+	assert.Equal(t, models.DefaultServerBackupValidateIssuesFile, derefString(validate.IssuesFile))
 
 	progress := defaultServerBackupProgressConfig()
 	assert.Equal(t, models.DefaultServerBackupJobID, derefString(progress.JobID))
@@ -89,6 +91,8 @@ func TestServerBackupToModels(t *testing.T) {
 	filterExp := "kwGTUQKkYmluMQE="
 	jobID := "bkp-1"
 	sampleSize := 500
+	parseSegments := true
+	issuesFile := "issues.jsonl"
 	watch := true
 	recordsPerSecond := 5000
 	parallelReaders := 8
@@ -114,8 +118,14 @@ func TestServerBackupToModels(t *testing.T) {
 			ParallelReaders:       &parallelReaders,
 			ParallelUploadThreads: &parallelUploadThreads,
 		},
-		List:     ServerBackupListConfig{Path: &path},
-		Validate: ServerBackupValidateConfig{JobID: &jobID, Path: &backupPath, SampleSize: &sampleSize},
+		List: ServerBackupListConfig{Path: &path},
+		Validate: ServerBackupValidateConfig{
+			JobID:         &jobID,
+			Path:          &backupPath,
+			SampleSize:    &sampleSize,
+			ParseSegments: &parseSegments,
+			IssuesFile:    &issuesFile,
+		},
 		Progress: ServerBackupProgressConfig{JobID: &jobID, Path: &backupPath, Watch: &watch},
 		Abort:    ServerBackupAbortConfig{JobID: &jobID, Async: &async},
 	}
@@ -148,6 +158,8 @@ func TestServerBackupToModels(t *testing.T) {
 	assert.Equal(t, jobID, validate.JobID)
 	assert.Equal(t, backupPath, validate.Path)
 	assert.Equal(t, sampleSize, validate.SampleSize)
+	assert.True(t, validate.ParseSegments)
+	assert.Equal(t, issuesFile, validate.IssuesFile)
 
 	progress := backup.ToModelServerBackupProgress()
 	require.NotNil(t, progress)
