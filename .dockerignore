@@ -1,5 +1,8 @@
-# .git stays in the context: the Makefile stamps GIT_COMMIT from it.
+# The images copy prebuilt binaries from dist/ and nothing else, so keep the context small.
+.git
 .github
-dist/
+dist/*
+!dist/absctl_linux_amd64
+!dist/absctl_linux_arm64
 *.deb
 *.rpm

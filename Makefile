@@ -26,8 +26,14 @@ LDFLAGS_COMMON = \
 -X 'main.commitHash=$(GIT_COMMIT)' \
 -X 'main.buildTime=$(shell date -u +'%Y-%m-%dT%H:%M:%SZ')'
 
-GOBUILD_debug   = GOOS=$(OS) GOARCH=$(ARCH) CGO_ENABLED=0 $(GO) build -tags debug -gcflags "all=-N -l" -ldflags="$(LDFLAGS_COMMON)"
-GOBUILD_release = GOOS=$(OS) GOARCH=$(ARCH) CGO_ENABLED=0 $(GO) build -trimpath -ldflags="-s -w $(LDFLAGS_COMMON)"
+# Go Cryptographic Module version linked into every build: the latest CMVP-certified one
+# (v1.0.0, CMVP #5247). Keep in sync with GOFIPS140 in .goreleaser.yaml; CI checks both build
+# paths against this value (scripts/check-fips-build.sh, test-fips). FIPS 140-3 mode itself stays
+# off by default, see the //go:debug directive in cmd/absctl/main.go.
+GOFIPS140 := v1.0.0
+
+GOBUILD_debug   = GOOS=$(OS) GOARCH=$(ARCH) CGO_ENABLED=0 GOFIPS140=$(GOFIPS140) $(GO) build -tags debug -gcflags "all=-N -l" -ldflags="$(LDFLAGS_COMMON)"
+GOBUILD_release = GOOS=$(OS) GOARCH=$(ARCH) CGO_ENABLED=0 GOFIPS140=$(GOFIPS140) $(GO) build -trimpath -ldflags="-s -w $(LDFLAGS_COMMON)"
 
 GOBUILD = $(GOBUILD_$(BUILD_MODE))
 GOTEST = $(GO) test
@@ -80,6 +86,17 @@ test:
 test-integration:
 	ABSCTL_INTEGRATION=1 $(GOTEST) -parallel $(NPROC) -timeout=5m -count=1 -v ./...
 
+# Checks that a build with GOFIPS140 links the pinned Go Cryptographic Module version,
+# so a toolchain upgrade cannot change it silently.
+.PHONY: test-fips
+test-fips:
+	CGO_ENABLED=0 GOFIPS140=$(GOFIPS140) $(GOTEST) -count=1 -v -run '^TestFIPSModuleVersion$$' ./cmd/absctl/
+
+# Prints the pinned Go Cryptographic Module version for CI scripts.
+.PHONY: print-gofips140
+print-gofips140:
+	@echo $(GOFIPS140)
+
 # Starts the services the integration tests need and waits until they are ready.
 # minio-init is run separately because `up --wait` treats a container that exits,
 # even successfully, as a failure.
@@ -113,14 +130,20 @@ release-test:
 	@echo "Testing release with version $(VERSION)..."
 	goreleaser build --snapshot
 
+# Builds the Alpine image ($(IMAGE_TAG)) and the UBI image ($(IMAGE_TAG)-ubi) for the host
+# platform. Both copy the same prebuilt dist/absctl_linux_<arch> binary, built here first.
 .PHONY: docker-build
 docker-build:
+	$(MAKE) build OS=linux ARCH=$(ARCH)
 	 DOCKER_BUILDKIT=1 docker build \
  	--progress=plain \
  	--tag $(IMAGE_REPO):$(IMAGE_TAG) \
  	--build-arg REGISTRY=$(REGISTRY) \
- 	--build-arg BUILD_MODE=$(BUILD_MODE) \
  	--file $(WORKSPACE)/Dockerfile .
+	 DOCKER_BUILDKIT=1 docker build \
+ 	--progress=plain \
+ 	--tag $(IMAGE_REPO):$(IMAGE_TAG)-ubi \
+ 	--file $(WORKSPACE)/Dockerfile.ubi .
 
 .PHONY: docker-buildx
 docker-buildx:

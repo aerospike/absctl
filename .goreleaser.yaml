@@ -20,6 +20,9 @@ builds:
       - arm64
     env:
       - CGO_ENABLED=0
+      # CMVP-certified Go Cryptographic Module. Keep in sync with GOFIPS140 in the Makefile;
+      # pre-release.yml checks the built binaries against it.
+      - GOFIPS140=v1.0.0
     ldflags:
       - -s -w -X 'main.appVersion={{.Version}}' -X 'main.commitHash={{.Commit}}' -X 'main.buildTime={{.Date}}'
 
