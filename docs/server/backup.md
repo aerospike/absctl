@@ -22,12 +22,12 @@ Usage:
   absctl snapshot-backup start [flags]
 
 General Flags:
-  -Z, --help               Display help information.
-  -v, --verbose            Enable more detailed logging.
-      --log-level string   Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
-      --log-json           Set output in JSON format for parsing by external tools.
-      --log-file string    Path to log file. If empty, logs will be printed to stderr.
-      --config string      Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
+  -Z, --help[=true|false]       Display help information.
+  -v, --verbose[=true|false]    Enable more detailed logging.
+      --log-level string        Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
+      --log-json[=true|false]   Set output in JSON format for parsing by external tools.
+      --log-file string         Path to log file. If empty, logs will be printed to stderr.
+      --config string           Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
 
 Aerospike Client Flags:
   -h, --host host[:tls-name][:port][,...]                                                                     The Aerospike host. (default 127.0.0.1)
@@ -40,7 +40,7 @@ Aerospike Client Flags:
                                                                                                               which are configured on the server. EXTERNAL requires TLS. PKI allows
                                                                                                               TLS authentication and authorization based on a certificate. No
                                                                                                               username needs to be configured. (default INTERNAL)
-      --tls-enable                                                                                            Enable TLS authentication with Aerospike. If false, other TLS
+      --tls-enable[=true|false]                                                                               Enable TLS authentication with Aerospike. If false, other TLS
                                                                                                               options are ignored.
       --tls-name string                                                                                       The server TLS context to use to authenticate the connection to
                                                                                                               Aerospike.
@@ -53,7 +53,7 @@ Aerospike Client Flags:
       --tls-protocols "[[+][-]all] [[+][-]TLSv1] [[+][-]TLSv1.1] [[+][-]TLSv1.2] [[+][-]TLSv1.3]"             Set the TLS protocol selection criteria. This format is the same
                                                                                                               as Apache's SSLProtocol documented at
                                                                                                               https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol (default +TLSv1.2)
-      --services-alternate                                                                                    Determines if the client should use "services-alternate" instead
+      --services-alternate[=true|false]                                                                       Determines if the client should use "services-alternate" instead
                                                                                                               of "services" in info request during cluster tending.
       --client-timeout int         Initial host connection timeout duration. The timeout when opening a connection
                                    to the server host for the first time. (default 30000)
@@ -92,15 +92,15 @@ Backup Flags:
                                       If empty include all bins.
   -f, --filter-exp string             Base64 encoded filter expression. Only live records are filtered,
                                       tombstones are always backed up.
-  -I, --no-indexes                    Exclude indexes from the backup.
-  -u, --no-udfs                       Exclude user-defined functions from the backup.
-      --no-config                     Do not upload the config file of each node with the backup.
+  -I, --no-indexes[=true|false]       Exclude indexes from the backup.
+  -u, --no-udfs[=true|false]          Exclude user-defined functions from the backup.
+      --no-config[=true|false]        Do not upload the config file of each node with the backup.
       --policy string                 Backup policy: strict, best-effort or fuzzy. strict aborts the backup
                                       on any failure. best-effort commits the backup as fuzzy instead of
                                       aborting it on a failure after the base scan is durable cluster-wide.
                                       fuzzy runs the base scan only, without the change stream.
                                       The value is case-insensitive. If empty, the server default is used.
-      --async                         Return as soon as the cluster accepts the backup, without
+      --async[=true|false]            Return as soon as the cluster accepts the backup, without
                                       following its progress. Use the progress command to follow
                                       the backup later.
   -L, --records-per-second int        Limit the records per second of each scan on each node.
@@ -153,7 +153,7 @@ Example: absctl snapshot-backup start --s3-secret-access-key secrets:resource1:s
                                     Requires --sa-key-file and --sa-ca-file.
       --sa-key-file string          Path to a client private key file for mutual TLS authentication.
                                     Requires --sa-cert-file and --sa-ca-file.
-      --sa-is-base64                Whether Secret Agent responses are Base64 encoded.
+      --sa-is-base64[=true|false]   Whether Secret Agent responses are Base64 encoded.
 ```
 
 ## list
@@ -169,12 +169,12 @@ Usage:
   absctl snapshot-backup list [flags]
 
 General Flags:
-  -Z, --help               Display help information.
-  -v, --verbose            Enable more detailed logging.
-      --log-level string   Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
-      --log-json           Set output in JSON format for parsing by external tools.
-      --log-file string    Path to log file. If empty, logs will be printed to stderr.
-      --config string      Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
+  -Z, --help[=true|false]       Display help information.
+  -v, --verbose[=true|false]    Enable more detailed logging.
+      --log-level string        Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
+      --log-json[=true|false]   Set output in JSON format for parsing by external tools.
+      --log-file string         Path to log file. If empty, logs will be printed to stderr.
+      --config string           Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
 
 Backup Flags:
       --path string   Path to list backups from.
@@ -227,7 +227,7 @@ Example: absctl snapshot-backup list --s3-secret-access-key secrets:resource1:s3
                                     Requires --sa-key-file and --sa-ca-file.
       --sa-key-file string          Path to a client private key file for mutual TLS authentication.
                                     Requires --sa-cert-file and --sa-ca-file.
-      --sa-is-base64                Whether Secret Agent responses are Base64 encoded.
+      --sa-is-base64[=true|false]   Whether Secret Agent responses are Base64 encoded.
 ```
 
 ## progress
@@ -243,12 +243,12 @@ Usage:
   absctl snapshot-backup progress [flags]
 
 General Flags:
-  -Z, --help               Display help information.
-  -v, --verbose            Enable more detailed logging.
-      --log-level string   Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
-      --log-json           Set output in JSON format for parsing by external tools.
-      --log-file string    Path to log file. If empty, logs will be printed to stderr.
-      --config string      Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
+  -Z, --help[=true|false]       Display help information.
+  -v, --verbose[=true|false]    Enable more detailed logging.
+      --log-level string        Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
+      --log-json[=true|false]   Set output in JSON format for parsing by external tools.
+      --log-file string         Path to log file. If empty, logs will be printed to stderr.
+      --config string           Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
 
 Aerospike Client Flags:
   -h, --host host[:tls-name][:port][,...]                                                                     The Aerospike host. (default 127.0.0.1)
@@ -261,7 +261,7 @@ Aerospike Client Flags:
                                                                                                               which are configured on the server. EXTERNAL requires TLS. PKI allows
                                                                                                               TLS authentication and authorization based on a certificate. No
                                                                                                               username needs to be configured. (default INTERNAL)
-      --tls-enable                                                                                            Enable TLS authentication with Aerospike. If false, other TLS
+      --tls-enable[=true|false]                                                                               Enable TLS authentication with Aerospike. If false, other TLS
                                                                                                               options are ignored.
       --tls-name string                                                                                       The server TLS context to use to authenticate the connection to
                                                                                                               Aerospike.
@@ -274,7 +274,7 @@ Aerospike Client Flags:
       --tls-protocols "[[+][-]all] [[+][-]TLSv1] [[+][-]TLSv1.1] [[+][-]TLSv1.2] [[+][-]TLSv1.3]"             Set the TLS protocol selection criteria. This format is the same
                                                                                                               as Apache's SSLProtocol documented at
                                                                                                               https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol (default +TLSv1.2)
-      --services-alternate                                                                                    Determines if the client should use "services-alternate" instead
+      --services-alternate[=true|false]                                                                       Determines if the client should use "services-alternate" instead
                                                                                                               of "services" in info request during cluster tending.
       --client-timeout int         Initial host connection timeout duration. The timeout when opening a connection
                                    to the server host for the first time. (default 30000)
@@ -292,10 +292,10 @@ Aerospike Client Flags:
       --client-login-timeout int   Specifies the login operation timeout for external authentication methods such as LDAP. (default 10000)
 
 Backup Flags:
-      --backup-id string   Backup id
-      --path string        Key prefix in the bucket the backup was written under.
-                           Must match the --path the backup was started with.
-      --watch              Watch the progress of the backup.
+      --backup-id string     Backup id
+      --path string          Key prefix in the bucket the backup was written under.
+                             Must match the --path the backup was started with.
+      --watch[=true|false]   Watch the progress of the backup.
 
 AWS Storage Flags:
 For S3, the storage bucket name must be set with the --s3-bucket-name flag.
@@ -344,7 +344,7 @@ Example: absctl snapshot-backup progress --s3-secret-access-key secrets:resource
                                     Requires --sa-key-file and --sa-ca-file.
       --sa-key-file string          Path to a client private key file for mutual TLS authentication.
                                     Requires --sa-cert-file and --sa-ca-file.
-      --sa-is-base64                Whether Secret Agent responses are Base64 encoded.
+      --sa-is-base64[=true|false]   Whether Secret Agent responses are Base64 encoded.
 ```
 
 ## validate
@@ -375,12 +375,12 @@ change stream, which save the same record more than once, and a restore keeps on
 copy of each.
 
 General Flags:
-  -Z, --help               Display help information.
-  -v, --verbose            Enable more detailed logging.
-      --log-level string   Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
-      --log-json           Set output in JSON format for parsing by external tools.
-      --log-file string    Path to log file. If empty, logs will be printed to stderr.
-      --config string      Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
+  -Z, --help[=true|false]       Display help information.
+  -v, --verbose[=true|false]    Enable more detailed logging.
+      --log-level string        Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
+      --log-json[=true|false]   Set output in JSON format for parsing by external tools.
+      --log-file string         Path to log file. If empty, logs will be printed to stderr.
+      --config string           Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
 
 Backup Flags:
       --sample-size int      Number of segments for random validation. 0 means validate all segments. (default 10000)
@@ -446,7 +446,7 @@ Example: absctl snapshot-backup validate --s3-secret-access-key secrets:resource
                                     Requires --sa-key-file and --sa-ca-file.
       --sa-key-file string          Path to a client private key file for mutual TLS authentication.
                                     Requires --sa-cert-file and --sa-ca-file.
-      --sa-is-base64                Whether Secret Agent responses are Base64 encoded.
+      --sa-is-base64[=true|false]   Whether Secret Agent responses are Base64 encoded.
 ```
 
 ## abort
@@ -464,12 +464,12 @@ Usage:
   absctl snapshot-backup abort [flags]
 
 General Flags:
-  -Z, --help               Display help information.
-  -v, --verbose            Enable more detailed logging.
-      --log-level string   Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
-      --log-json           Set output in JSON format for parsing by external tools.
-      --log-file string    Path to log file. If empty, logs will be printed to stderr.
-      --config string      Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
+  -Z, --help[=true|false]       Display help information.
+  -v, --verbose[=true|false]    Enable more detailed logging.
+      --log-level string        Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
+      --log-json[=true|false]   Set output in JSON format for parsing by external tools.
+      --log-file string         Path to log file. If empty, logs will be printed to stderr.
+      --config string           Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
 
 Aerospike Client Flags:
   -h, --host host[:tls-name][:port][,...]                                                                     The Aerospike host. (default 127.0.0.1)
@@ -482,7 +482,7 @@ Aerospike Client Flags:
                                                                                                               which are configured on the server. EXTERNAL requires TLS. PKI allows
                                                                                                               TLS authentication and authorization based on a certificate. No
                                                                                                               username needs to be configured. (default INTERNAL)
-      --tls-enable                                                                                            Enable TLS authentication with Aerospike. If false, other TLS
+      --tls-enable[=true|false]                                                                               Enable TLS authentication with Aerospike. If false, other TLS
                                                                                                               options are ignored.
       --tls-name string                                                                                       The server TLS context to use to authenticate the connection to
                                                                                                               Aerospike.
@@ -495,7 +495,7 @@ Aerospike Client Flags:
       --tls-protocols "[[+][-]all] [[+][-]TLSv1] [[+][-]TLSv1.1] [[+][-]TLSv1.2] [[+][-]TLSv1.3]"             Set the TLS protocol selection criteria. This format is the same
                                                                                                               as Apache's SSLProtocol documented at
                                                                                                               https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol (default +TLSv1.2)
-      --services-alternate                                                                                    Determines if the client should use "services-alternate" instead
+      --services-alternate[=true|false]                                                                       Determines if the client should use "services-alternate" instead
                                                                                                               of "services" in info request during cluster tending.
       --client-timeout int         Initial host connection timeout duration. The timeout when opening a connection
                                    to the server host for the first time. (default 30000)
@@ -513,9 +513,9 @@ Aerospike Client Flags:
       --client-login-timeout int   Specifies the login operation timeout for external authentication methods such as LDAP. (default 10000)
 
 Backup Flags:
-      --backup-id string   Backup id
-      --async              Return as soon as the cluster accepts the abort, without
-                           waiting for the backup to stop.
+      --backup-id string     Backup id
+      --async[=true|false]   Return as soon as the cluster accepts the abort, without
+                             waiting for the backup to stop.
 
 Secret Agent Flags:
 Options pertaining to the Aerospike Secret Agent.
@@ -538,7 +538,7 @@ Example: absctl snapshot-backup abort --password secrets:resource1:password
                                     Requires --sa-key-file and --sa-ca-file.
       --sa-key-file string          Path to a client private key file for mutual TLS authentication.
                                     Requires --sa-cert-file and --sa-ca-file.
-      --sa-is-base64                Whether Secret Agent responses are Base64 encoded.
+      --sa-is-base64[=true|false]   Whether Secret Agent responses are Base64 encoded.
 ```
 
 ## Configuration file schema with example values
