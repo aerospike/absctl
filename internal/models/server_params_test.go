@@ -348,6 +348,10 @@ func TestValidateServerS3(t *testing.T) {
 	const (
 		testS3Bucket = "bucket"
 		testS3Region = "us-east-1"
+		// testS3Secret is a made-up credential that an error must not echo.
+		testS3Secret   = "s3cr3t"
+		errMsgUserInfo = "must not contain user information"
+		userInfoHost   = "@minio:9000"
 	)
 
 	tests := []struct {
@@ -411,6 +415,42 @@ func TestValidateServerS3(t *testing.T) {
 			give:       &AwsS3{BucketName: testS3Bucket, Region: testS3Region, Endpoint: "https://a b"},
 			wantErrMsg: "must not contain whitespace",
 		},
+		{
+			name: "endpoint with user and password",
+			give: &AwsS3{
+				BucketName: testS3Bucket, Region: testS3Region,
+				Endpoint: "https://user:" + testS3Secret + userInfoHost,
+			},
+			wantErrMsg: errMsgUserInfo,
+		},
+		{
+			name: "endpoint with user only and a path",
+			give: &AwsS3{
+				BucketName: testS3Bucket, Region: testS3Region,
+				Endpoint: "http://" + testS3Secret + "@minio/path",
+			},
+			wantErrMsg: errMsgUserInfo,
+		},
+		{
+			name: "endpoint with empty user information before a secret",
+			give: &AwsS3{
+				BucketName: testS3Bucket, Region: testS3Region,
+				Endpoint: "https://@" + testS3Secret + userInfoHost,
+			},
+			wantErrMsg: errMsgUserInfo,
+		},
+		{
+			name: "endpoint with an at sign in the path",
+			give: &AwsS3{BucketName: testS3Bucket, Region: testS3Region, Endpoint: "https://minio:9000/a@b"},
+		},
+		{
+			name: "endpoint with an at sign in the query",
+			give: &AwsS3{BucketName: testS3Bucket, Region: testS3Region, Endpoint: "https://minio:9000?a=b@c"},
+		},
+		{
+			name: "endpoint with an at sign in the fragment",
+			give: &AwsS3{BucketName: testS3Bucket, Region: testS3Region, Endpoint: "https://minio:9000#a@b"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -420,6 +460,8 @@ func TestValidateServerS3(t *testing.T) {
 			err := ValidateServerS3(tt.give)
 			if tt.wantErrMsg != "" {
 				require.ErrorContains(t, err, tt.wantErrMsg)
+				assert.NotContains(t, err.Error(), testS3Secret)
+
 				return
 			}
 
