@@ -27,9 +27,20 @@ import (
 	servermodels "github.com/aerospike/backup-go/pkg/server/lister/models"
 )
 
-// errBackupConsistency is returned when the restore policy cannot restore the
-// consistency of a backup.
-var errBackupConsistency = errors.New("backup consistency does not fit the restore policy")
+var (
+	// errBackupConsistency is returned when the restore policy cannot restore the
+	// consistency of a backup.
+	errBackupConsistency = errors.New("backup consistency does not fit the restore policy")
+
+	// errManifestMismatch is returned when the manifest read for a backup names another
+	// backup: the manifest was copied or edited, and does not describe the backup asked
+	// for.
+	errManifestMismatch = errors.New("manifest does not belong to the backup")
+
+	// errBackupChain is returned when the backups of a restore do not form one chain: the
+	// first one is not a full backup, or they do not share one scope.
+	errBackupChain = errors.New("backups do not form one chain")
+)
 
 // StartRestore checks that every backup of the restore exists, is complete and fits the
 // restore policy, then starts the restore, logs the job id generated for it, and follows
@@ -42,7 +53,13 @@ var errBackupConsistency = errors.New("backup consistency does not fit the resto
 // how to clear it and keeps waiting: once the storage is cleared, for example with
 // 'absctl snapshot-restore clear-storage' run from another session, the restore starts on its
 // own and the command goes on reporting its progress.
+//
+// It requires the Start section of the restore configuration.
 func (s *Service) StartRestore(ctx context.Context) error {
+	if s.restoreCfg == nil || s.restoreCfg.Start == nil {
+		return fmt.Errorf("failed to start restore: %w", errCommandConfig)
+	}
+
 	client, err := s.newInfoClient(ctx)
 	if err != nil {
 		return err
@@ -139,6 +156,10 @@ func (s *Service) checkRestoreBackupsExist(ctx context.Context, client s3API) ([
 
 	backups := slices.Concat(full, incremental)
 
+	if err := checkBackupsChain(backups); err != nil {
+		return nil, err
+	}
+
 	if err := checkBackupsConsistency(start.RestorePolicy(), backups); err != nil {
 		return nil, err
 	}
@@ -200,6 +221,43 @@ func derefOrZero[T any](p *T) T {
 	return *p
 }
 
+// checkBackupsChain checks that backups, in the order of the restore, form one chain:
+// the first one is a full backup, and every backup selected the same records, which the
+// scope of its manifest identifies. A manifest that does not say what type or scope its
+// backup has, as one written by an older server, is left for the cluster to check.
+func checkBackupsChain(backups []servermodels.Metadata) error {
+	if len(backups) == 0 {
+		return nil
+	}
+
+	first := backups[0]
+	if first.BackupType != "" && first.BackupType != servermodels.BackupTypeFull {
+		return fmt.Errorf("%w: backup %s is %q, the first backup of a restore must be %s",
+			errBackupChain, first.BackupID, first.BackupType, servermodels.BackupTypeFull)
+	}
+
+	// The scope of the first backup that has one is the one the others are compared with.
+	var scoped *servermodels.Metadata
+
+	for i := range backups {
+		if backups[i].Scope == "" {
+			continue
+		}
+
+		if scoped == nil {
+			scoped = &backups[i]
+			continue
+		}
+
+		if backups[i].Scope != scoped.Scope {
+			return fmt.Errorf("%w: backup %s has scope %q, backup %s has scope %q",
+				errBackupChain, scoped.BackupID, scoped.Scope, backups[i].BackupID, backups[i].Scope)
+		}
+	}
+
+	return nil
+}
+
 // checkBackupsConsistency checks that policy can restore backups, in the order of the
 // restore. A strict (cold) restore reads strict backups only. A fuzzy restore reads a
 // single fuzzy backup, or strict backups only. A backup whose metadata does not say what
@@ -251,13 +309,19 @@ func (s *Service) checkBackupsExist(
 }
 
 // checkBackupExists validates that the backup backupID, written under prefix, exists and
-// is complete, and returns its metadata.
+// is complete, and returns its metadata. The manifest is read from storage anyone with
+// write access to the bucket can change, so it must name the backup it is read for.
 func (s *Service) checkBackupExists(
 	ctx context.Context, client s3API, bucket, prefix, backupID string,
 ) (servermodels.Metadata, error) {
 	md, err := newMetadataGetter(client, bucket, prefix, s.logger).GetMetadata(ctx, backupID)
 	if err != nil {
 		return servermodels.Metadata{}, fmt.Errorf("failed to check if backup exists: %w", err)
+	}
+
+	if md.BackupID != backupID {
+		return servermodels.Metadata{}, fmt.Errorf("%w: backup %s, manifest names backup %q",
+			errManifestMismatch, backupID, md.BackupID)
 	}
 
 	if md.Status != servermodels.BackupStatusComplete {

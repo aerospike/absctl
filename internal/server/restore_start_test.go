@@ -18,6 +18,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -558,12 +559,19 @@ func TestServiceCheckBackupExistsReadsUnderPrefix(t *testing.T) {
 func TestServiceCheckBackupsExistReadsEveryBackup(t *testing.T) {
 	t.Parallel()
 
-	manifest, err := json.Marshal(servermodels.Metadata{
-		BackupID:  testRequestBackupID,
-		Namespace: testRequestNamespace,
-		Status:    servermodels.BackupStatusComplete,
-	})
-	require.NoError(t, err)
+	// Every backup is read from a key of its own, and its manifest names it.
+	manifests := make(map[string][]byte, 2)
+
+	for _, id := range []string{testRequestBackupID, testRequestBackupID2} {
+		manifest, err := json.Marshal(servermodels.Metadata{
+			BackupID:  id,
+			Namespace: testRequestNamespace,
+			Status:    servermodels.BackupStatusComplete,
+		})
+		require.NoError(t, err)
+
+		manifests[id+testManifestSuffix] = manifest
+	}
 
 	tests := []struct {
 		name          string
@@ -589,7 +597,7 @@ func TestServiceCheckBackupsExistReadsEveryBackup(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			client := &fakeManifestS3{manifest: manifest}
+			client := &fakeManifestS3{manifestsByKey: manifests}
 			svc := &Service{logger: slog.New(slog.DiscardHandler)}
 
 			backups, err := svc.checkBackupsExist(t.Context(), client, testBucket, "", tt.giveBackupIDs)
@@ -723,6 +731,133 @@ func TestServiceCheckRestoreBackupsExist(t *testing.T) {
 	}
 }
 
+// TestServiceCheckRestoreBackupsChain pins down that the manifests of the backups of a
+// restore are not taken at their word: each one must name the backup it is read for, the
+// first backup must be full, and the backups must share one scope. A manifest that leaves
+// out its type or scope, as an older server writes it, is left for the cluster to check.
+func TestServiceCheckRestoreBackupsChain(t *testing.T) {
+	t.Parallel()
+
+	const (
+		testScope      = "a1b2c3d4e5f60718"
+		testOtherScope = "0f1e2d3c4b5a6978"
+	)
+
+	manifest := func(id string, backupType servermodels.BackupType, scope string) servermodels.Metadata {
+		return servermodels.Metadata{
+			BackupID:   id,
+			Namespace:  testRequestNamespace,
+			Status:     servermodels.BackupStatusComplete,
+			BackupType: backupType,
+			Scope:      scope,
+		}
+	}
+
+	// otherNamespace is a manifest of a backup taken from a namespace other than the one
+	// restored to, which is left for the cluster to check.
+	otherNamespace := manifest(testRequestBackupID, servermodels.BackupTypeFull, testScope)
+	otherNamespace.Namespace = testNamespace
+
+	tests := []struct {
+		name string
+		// giveFirst and giveSecond are the manifests served for the backups of the
+		// restore, in its order.
+		giveFirst  servermodels.Metadata
+		giveSecond servermodels.Metadata
+		wantErr    error
+		wantErrMsg string
+	}{
+		{
+			name:       "full backup and incremental backup of one scope",
+			giveFirst:  manifest(testRequestBackupID, servermodels.BackupTypeFull, testScope),
+			giveSecond: manifest(testRequestBackupID2, servermodels.BackupTypeIncremental, testScope),
+		},
+		{
+			name:       "manifests without type and scope",
+			giveFirst:  manifest(testRequestBackupID, "", ""),
+			giveSecond: manifest(testRequestBackupID2, "", ""),
+		},
+		{
+			name:       "scope on one manifest only",
+			giveFirst:  manifest(testRequestBackupID, servermodels.BackupTypeFull, ""),
+			giveSecond: manifest(testRequestBackupID2, servermodels.BackupTypeIncremental, testScope),
+		},
+		{
+			name:       "manifests of another namespace",
+			giveFirst:  otherNamespace,
+			giveSecond: manifest(testRequestBackupID2, servermodels.BackupTypeIncremental, testScope),
+		},
+		{
+			name:       "first backup is incremental",
+			giveFirst:  manifest(testRequestBackupID, servermodels.BackupTypeIncremental, testScope),
+			giveSecond: manifest(testRequestBackupID2, servermodels.BackupTypeIncremental, testScope),
+			wantErr:    errBackupChain,
+			wantErrMsg: fmt.Sprintf("backup %s is %q", testRequestBackupID, servermodels.BackupTypeIncremental),
+		},
+		{
+			name:       "backups of different scopes",
+			giveFirst:  manifest(testRequestBackupID, servermodels.BackupTypeFull, testScope),
+			giveSecond: manifest(testRequestBackupID2, servermodels.BackupTypeIncremental, testOtherScope),
+			wantErr:    errBackupChain,
+			wantErrMsg: fmt.Sprintf("backup %s has scope %q, backup %s has scope %q",
+				testRequestBackupID, testScope, testRequestBackupID2, testOtherScope),
+		},
+		{
+			name:       "manifest of the first backup names another backup",
+			giveFirst:  manifest(testForeignBackupID, servermodels.BackupTypeFull, testScope),
+			giveSecond: manifest(testRequestBackupID2, servermodels.BackupTypeIncremental, testScope),
+			wantErr:    errManifestMismatch,
+			wantErrMsg: manifestMismatchMsg(testRequestBackupID, testForeignBackupID),
+		},
+		{
+			name:       "manifest of the second backup names another backup",
+			giveFirst:  manifest(testRequestBackupID, servermodels.BackupTypeFull, testScope),
+			giveSecond: manifest(testForeignBackupID, servermodels.BackupTypeIncremental, testScope),
+			wantErr:    errManifestMismatch,
+			wantErrMsg: manifestMismatchMsg(testRequestBackupID2, testForeignBackupID),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			firstManifest, err := json.Marshal(tt.giveFirst)
+			require.NoError(t, err)
+
+			secondManifest, err := json.Marshal(tt.giveSecond)
+			require.NoError(t, err)
+
+			client := &fakeManifestS3{manifestsByKey: map[string][]byte{
+				testRequestBackupID + testManifestSuffix:  firstManifest,
+				testRequestBackupID2 + testManifestSuffix: secondManifest,
+			}}
+			svc := &Service{
+				logger: slog.New(slog.DiscardHandler),
+				restoreCfg: &config.ServerRestoreServiceConfig{
+					Start: &models.ServerRestore{
+						BackupIDs: testRequestBackupIDs,
+						Policy:    string(infomodels.RestorePolicyStrict),
+					},
+					AwsS3: testRequestS3(),
+				},
+			}
+
+			backups, err := svc.checkRestoreBackupsExist(t.Context(), client)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				require.ErrorContains(t, err, tt.wantErrMsg)
+				assert.Nil(t, backups)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Len(t, backups, 2)
+		})
+	}
+}
+
 // TestServiceCheckRestoreBackupsConsistency pins down that the consistency of every
 // backup of the restore is checked, the incremental ones included, before the cluster is
 // asked for anything.
@@ -818,7 +953,9 @@ func TestCheckBackupsConsistency(t *testing.T) {
 			giveBackups: []servermodels.Metadata{strictBackup, strictBackup},
 		},
 		{
-			name:        "default policy of a strict backup",
+			// checkBackupsConsistency reads an unset policy as not fuzzy, although the
+			// validation refuses a restore without one.
+			name:        "unset policy of a strict backup",
 			giveBackups: []servermodels.Metadata{strictBackup},
 		},
 		{
@@ -828,8 +965,7 @@ func TestCheckBackupsConsistency(t *testing.T) {
 			wantErrMsg:  errMsgRestoreWithFuzzy,
 		},
 		{
-			// An empty policy is the server default, strict.
-			name:        "default policy of a fuzzy backup",
+			name:        "unset policy of a fuzzy backup",
 			giveBackups: []servermodels.Metadata{fuzzyBackup},
 			wantErrMsg:  errMsgRestoreWithFuzzy,
 		},

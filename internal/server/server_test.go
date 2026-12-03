@@ -79,6 +79,9 @@ const (
 	testRequestBackupID  = "261025T120000-ab12"
 	testRequestBackupID2 = "261025T130000-cd34"
 	testRequestBackupID3 = "261025T140000-ef56"
+	// testForeignBackupID is a backup no command asks for, named by a manifest that was
+	// copied or edited.
+	testForeignBackupID = "260101T000000-zzzz"
 	// testRequestBackupIDs is the list form a multi-backup restore is given.
 	testRequestBackupIDs = testRequestBackupID + "," + testRequestBackupID2
 	testMetadataKey      = testBackupPath + "/" + testRequestBackupID
@@ -373,6 +376,56 @@ func TestNewService(t *testing.T) {
 	}
 }
 
+// TestServiceMethodsRequireTheirSection pins down that every command of the service
+// refuses to run, rather than panics, when the configuration the service was built with
+// lacks the section of that command, before the cluster or the storage is reached.
+func TestServiceMethodsRequireTheirSection(t *testing.T) {
+	t.Parallel()
+
+	methods := []struct {
+		name string
+		call func(s *Service, ctx context.Context) error
+	}{
+		{name: "StartBackup", call: (*Service).StartBackup},
+		{name: "ListBackups", call: (*Service).ListBackups},
+		{name: "BackupValidate", call: (*Service).BackupValidate},
+		{name: "BackupProgress", call: (*Service).BackupProgress},
+		{name: "AbortBackup", call: (*Service).AbortBackup},
+		{name: "StartRestore", call: (*Service).StartRestore},
+		{name: "RestoreProgress", call: (*Service).RestoreProgress},
+		{name: "AbortRestore", call: (*Service).AbortRestore},
+		{name: "OpenRestore", call: (*Service).OpenRestore},
+		{name: "ClearRestoreStorage", call: (*Service).ClearRestoreStorage},
+	}
+
+	// Each command is run on a backup service and on a restore service, both built with
+	// no command section, so the commands of the other kind meet a nil configuration.
+	services := []struct {
+		name       string
+		backupCfg  *config.ServerBackupServiceConfig
+		restoreCfg *config.ServerRestoreServiceConfig
+	}{
+		{name: "backup service", backupCfg: &config.ServerBackupServiceConfig{}},
+		{name: "restore service", restoreCfg: &config.ServerRestoreServiceConfig{}},
+	}
+
+	for _, svc := range services {
+		for _, m := range methods {
+			t.Run(svc.name+"/"+m.name, func(t *testing.T) {
+				t.Parallel()
+
+				s, err := NewService(svc.backupCfg, svc.restoreCfg, slog.New(slog.DiscardHandler))
+				require.NoError(t, err)
+
+				var callErr error
+
+				require.NotPanics(t, func() { callErr = m.call(s, t.Context()) })
+				require.ErrorIs(t, callErr, errCommandConfig)
+			})
+		}
+	}
+}
+
 // TestServiceCheckServerVersion covers the gate every command that talks to the cluster
 // passes through. The versions are derived from the requirement rather than written out,
 // so that the test keeps testing the gate and not a version number.
@@ -525,6 +578,12 @@ func newTestService(t *testing.T) (*Service, *bytes.Buffer) {
 		vanishedPollInterval: time.Millisecond,
 		statePollInterval:    time.Millisecond,
 	}, buf
+}
+
+// manifestMismatchMsg is the message of errManifestMismatch for the backup id whose
+// manifest names the backup named.
+func manifestMismatchMsg(id, named string) string {
+	return fmt.Sprintf("backup %s, manifest names backup %q", id, named)
 }
 
 // repeatNotFound builds n answers that report the job as missing.

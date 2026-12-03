@@ -43,7 +43,13 @@ var terminalBackupStates = map[infomodels.BackupState]bool{
 // AbortBackup asks the cluster to abort the configured backup job, once it has confirmed
 // there is a running job to abort, and waits for that job to stop. With Async set it
 // returns as soon as the cluster accepts the abort.
+//
+// It requires the Abort section of the backup configuration.
 func (s *Service) AbortBackup(ctx context.Context) error {
+	if s.backupCfg == nil || s.backupCfg.Abort == nil {
+		return fmt.Errorf("failed to abort backup: %w", errCommandConfig)
+	}
+
 	client, err := s.newInfoClient(ctx)
 	if err != nil {
 		return err

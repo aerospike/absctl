@@ -79,7 +79,13 @@ var completionStates = map[infomodels.BackupState]bool{
 }
 
 // BackupProgress returns the progress of the currently running backup.
+//
+// It requires the Progress section of the backup configuration.
 func (s *Service) BackupProgress(ctx context.Context) error {
+	if s.backupCfg == nil || s.backupCfg.Progress == nil {
+		return fmt.Errorf("failed to report backup progress: %w", errCommandConfig)
+	}
+
 	client, err := s.newInfoClient(ctx)
 	if err != nil {
 		return err
