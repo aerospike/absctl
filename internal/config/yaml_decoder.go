@@ -32,6 +32,12 @@ func DecodeBackupServiceConfig(ctx context.Context, filename string) (*BackupSer
 		return nil, err
 	}
 
+	// The lists are checked before the secrets are loaded, which may reach the
+	// Secret Agent, so that its errors do not hide an invalid list.
+	if err := backupDto.ValidateLists(); err != nil {
+		return nil, err
+	}
+
 	if err := backupDto.LoadSecrets(ctx); err != nil {
 		return nil, fmt.Errorf("failed to resolve secrets: %w", err)
 	}
