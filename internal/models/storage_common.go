@@ -14,7 +14,11 @@
 
 package models
 
-import "fmt"
+import (
+	"fmt"
+	"log/slog"
+	"slices"
+)
 
 type StorageCommon struct {
 	MaxConnsPerHost int
@@ -47,4 +51,18 @@ func (s *StorageCommon) Validate(isBackup bool) error {
 	}
 
 	return nil
+}
+
+// logGroup returns attrs and the settings as one log group, for the LogValue of the
+// storage configurations that embed them. The group is built in a new slice, so attrs
+// passed as a slice is never written to.
+func (s *StorageCommon) logGroup(attrs ...slog.Attr) slog.Value {
+	return slog.GroupValue(slices.Concat(attrs, []slog.Attr{
+		slog.Int("max-conns-per-host", s.MaxConnsPerHost),
+		slog.Int("request-timeout", s.RequestTimeout),
+		slog.Bool("calculate-checksum", s.CalculateChecksum),
+		slog.Int("retry-read-backoff", s.RetryReadBackoff),
+		slog.Float64("retry-read-multiplier", s.RetryReadMultiplier),
+		slog.Uint64("retry-read-max-attempts", uint64(s.RetryReadMaxAttempts)),
+	})...)
 }
