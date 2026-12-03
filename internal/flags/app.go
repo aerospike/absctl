@@ -109,8 +109,13 @@ func (f *App) GetApp() *models.App {
 // PreRun contains logic that is executed right after flag parsing: it resolves the
 // Secret Agent references of the flags listed in secrets.Fields and reports the
 // errors that the password flags kept back during flag parsing (see
-// deferredPasswordValue).
+// deferredPasswordValue). Before contacting the Secret Agent, it rejects Secret
+// Agent TLS settings without a CA file (see models.SecretAgent.TLSSettingWithoutCA).
 func (f *App) PreRun(cmd *cobra.Command, sa *models.SecretAgent) error {
+	if setting := sa.TLSSettingWithoutCA(); setting != "" {
+		return fmt.Errorf("--sa-%s requires --sa-ca-file", setting)
+	}
+
 	fs := cmd.Flags()
 
 	err := secrets.Resolve(cmd.Context(), sa.Config(), func(field secrets.Field) secrets.Target {

@@ -16,6 +16,7 @@ package dto
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 
@@ -31,12 +32,18 @@ const (
 // file. doc is a pointer to the DTO of the file. The settings that accept a
 // reference are the entries of secrets.Fields whose YAML path exists in doc. The
 // TLS settings of cluster are skipped while TLS is disabled, as the DTO-to-model
-// conversion skips them.
+// conversion skips them. Before the agent is contacted, its TLS settings without a
+// CA file are rejected (see models.SecretAgent.TLSSettingWithoutCA).
 func loadSecrets(ctx context.Context, agent *SecretAgent, cluster *Cluster, doc any) error {
+	sa := agent.ToModelSecretAgent()
+	if setting := sa.TLSSettingWithoutCA(); setting != "" {
+		return fmt.Errorf("secret-agent.%s requires secret-agent.ca-file", setting)
+	}
+
 	root := reflect.ValueOf(doc)
 	tlsEnabled := cluster.TLS != nil && derefBool(cluster.TLS.Enable)
 
-	return secrets.Resolve(ctx, agent.ToModelSecretAgent().Config(),
+	return secrets.Resolve(ctx, sa.Config(),
 		func(field secrets.Field) secrets.Target {
 			if field.TLS && !tlsEnabled {
 				return nil

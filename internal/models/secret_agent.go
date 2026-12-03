@@ -55,6 +55,35 @@ func (s *SecretAgent) Validate() error {
 	return nil
 }
 
+// TLSSettingWithoutCA returns the TLS setting of a configured agent that is set
+// without a CA file, or an empty string. The agent client uses TLS only when a CA
+// file is set, so without one the setting would be dropped and the connection,
+// which carries every secret, would run in plaintext. An agent without an address
+// is not used, and one on a unix socket is local and takes no TLS, so neither is
+// checked.
+//
+// The setting is returned as the name shared by the flag, without its "sa-"
+// prefix, and the key of the secret-agent section of a configuration file
+// ("cert-file", "key-file" or "tls-name"), so that each input path names it its
+// own way. Check it before the agent is first contacted.
+func (s *SecretAgent) TLSSettingWithoutCA() string {
+	if s == nil || s.Address == "" || s.CaFile != "" ||
+		strings.EqualFold(s.ConnectionType, sa.ConnectionTypeUDS) {
+		return ""
+	}
+
+	switch {
+	case s.CertFile != "":
+		return "cert-file"
+	case s.KeyFile != "":
+		return "key-file"
+	case s.TLSName != "":
+		return "tls-name"
+	default:
+		return ""
+	}
+}
+
 // Config returns SecretAgentConfig for backup and restore operations.
 func (s *SecretAgent) Config() *backup.SecretAgentConfig {
 	if s == nil {
