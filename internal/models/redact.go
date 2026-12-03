@@ -12,22 +12,38 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package storage
+package models
 
 import "strings"
 
-// schemeSeparator ends the scheme of a URL.
-const schemeSeparator = "://"
+const (
+	// schemeSeparator ends the scheme of a URL.
+	schemeSeparator = "://"
+	// redactedValue replaces a secret that is set, in logs.
+	redactedValue = "[redacted]"
+)
 
-// logEndpoint returns a storage endpoint in a form that can be logged: without the
+// redactSecret returns a secret in a form that can be logged: a set secret becomes
+// redactedValue, an empty one stays empty, so a log still tells whether it was given.
+func redactSecret(secret string) string {
+	if secret == "" {
+		return ""
+	}
+
+	return redactedValue
+}
+
+// RedactEndpoint returns a storage endpoint in a form that can be logged: without the
 // user information, the query and the fragment, any of which can hold a credential
 // such as an Azure SAS token. An endpoint that has none of them is returned
 // unchanged. The result is for logs only and must never be passed to a storage
 // client.
 //
 // The endpoint is cut as text rather than parsed, because a value that is not a
-// valid URL, such as host:port, has to be handled too.
-func logEndpoint(endpoint string) string {
+// valid URL, such as host:port, has to be handled too. The authority ends at the
+// first '/', '?' or '#', as in a URL, so user information that holds one of them
+// unencoded is not recognized and may be logged; it must be percent-encoded.
+func RedactEndpoint(endpoint string) string {
 	if i := strings.IndexAny(endpoint, "?#"); i >= 0 {
 		endpoint = endpoint[:i]
 	}
