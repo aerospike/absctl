@@ -123,6 +123,8 @@ func TestValidateServerNameList(t *testing.T) {
 		wantErrMsg string
 	}{
 		{name: "unset", give: ""},
+		// A blank list would be sent as no list, so the whole namespace would be used.
+		{name: "blank list", give: testBlank, wantErrMsg: testParamName + wantBlankSuffix},
 		{name: "several names", give: "set1,set2"},
 		{name: "padded names", give: " set1 , set2 "},
 		// The list is sent without the white space, which does not count to its length.
@@ -291,6 +293,16 @@ func TestServerBackup_ValidateServerParams(t *testing.T) {
 			name:       "empty bin entry",
 			give:       func(s *ServerBackup) { s.BinList = "bin1," },
 			wantErrMsg: "bin-list" + errMsgEmptyElementSuffix,
+		},
+		{
+			name:       "blank set list",
+			give:       func(s *ServerBackup) { s.SetList = testBlank },
+			wantErrMsg: wantSetListBlank,
+		},
+		{
+			name:       "blank bin list",
+			give:       func(s *ServerBackup) { s.BinList = testBlank },
+			wantErrMsg: wantBinListBlank,
 		},
 	}
 

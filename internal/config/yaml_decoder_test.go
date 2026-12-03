@@ -1122,6 +1122,9 @@ const (
 	nameSnapshotRestoreFile = "snapshot restore file"
 	sectionBackup           = "backup"
 	sectionRestore          = "restore"
+	setListKey              = ".set-list"
+	// wantElementComma ends the error for a YAML list element that holds a comma.
+	wantElementComma = ` element at position 1 must not contain ","`
 )
 
 // TestDtoToServiceConfig_ListElements checks for every configuration file that the
@@ -1132,11 +1135,9 @@ func TestDtoToServiceConfig_ListElements(t *testing.T) {
 
 	const (
 		elementComma = "a,b"
-		wantComma    = ` element at position 1 must not contain ","`
 
-		setListKey      = ".set-list"
-		wantBackupSets  = sectionBackup + setListKey + wantComma
-		wantRestoreSets = sectionRestore + setListKey + wantComma
+		wantBackupSets  = sectionBackup + setListKey + wantElementComma
+		wantRestoreSets = sectionRestore + setListKey + wantElementComma
 	)
 
 	tests := []struct {
@@ -1193,7 +1194,6 @@ func TestDecodeServiceConfig_ListsBeforeSecrets(t *testing.T) {
 		unreachableAgent = "secret-agent:\n  address: 127.0.0.1\n  port: 1\n" +
 			"cluster:\n  password: secrets:resource:key\n"
 		commaSetList = "  set-list: [\"a,b\"]\n"
-		wantComma    = `.set-list element at position 1 must not contain ","`
 	)
 
 	tests := []struct {
@@ -1222,7 +1222,7 @@ func TestDecodeServiceConfig_ListsBeforeSecrets(t *testing.T) {
 			file := createTempFile(t, "lists.yaml", unreachableAgent+tt.section+":\n"+commaSetList)
 
 			cfg, err := tt.decode(t.Context(), file)
-			require.EqualError(t, err, tt.section+wantComma)
+			require.EqualError(t, err, tt.section+setListKey+wantElementComma)
 			assert.Nil(t, cfg)
 		})
 	}

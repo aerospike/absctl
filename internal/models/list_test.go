@@ -15,6 +15,8 @@
 package models
 
 import (
+	"fmt"
+	"strconv"
 	"testing"
 
 	"github.com/aerospike/aerospike-client-go/v8"
@@ -55,9 +57,18 @@ const (
 	nameNamespace        = "namespace"
 	nameDirectoryList    = "directory-list"
 	wantParsePreferRacks = namePreferRacks + " element at position 2 must be a rack id"
-	wantRackRangeAt2     = " element at position 2 must be between 0 and 1000000, got "
 
 	wantPreferRacksExclusive = "prefer-racks is mutually exclusive with rack-list and node-list"
+	wantSetListBlank         = testListName + wantBlankSuffix
+	wantBinListBlank         = "bin-list" + wantBlankSuffix
+
+	// testDigest is a digest in partition 1042.
+	testDigest = "EjRWeJq83vEjRWeJq83vEjRWeJo="
+)
+
+var (
+	wantRackRangeAt2 = fmt.Sprintf(" element at position 2 must be between 0 and %d, got ", MaxRack)
+	testRackAboveMax = strconv.Itoa(MaxRack + 1)
 )
 
 func TestSplitList(t *testing.T) {
@@ -192,6 +203,17 @@ func TestBackup_ValidateLists(t *testing.T) {
 		{name: "padded preferred racks", give: func(b *Backup) { b.PreferRacks = testRacksPadded }},
 		{name: "padded partition list", give: func(b *Backup) { b.PartitionList = "0-100, 200" }},
 		{
+			// A blank set list would back up the whole namespace.
+			name:    "blank set list",
+			give:    func(b *Backup) { b.SetList = testBlank },
+			wantErr: wantSetListBlank,
+		},
+		{
+			name:    "blank bin list",
+			give:    func(b *Backup) { b.BinList = testBlank },
+			wantErr: wantBinListBlank,
+		},
+		{
 			name:    "set list with a trailing comma",
 			give:    func(b *Backup) { b.SetList = testUsersTrailing },
 			wantErr: wantEmptyAt2,
@@ -228,8 +250,8 @@ func TestBackup_ValidateLists(t *testing.T) {
 		},
 		{
 			name:    "rack above the maximum",
-			give:    func(b *Backup) { b.RackList = "1,1000001" },
-			wantErr: nameRackList + wantRackRangeAt2 + "1000001",
+			give:    func(b *Backup) { b.RackList = testRack + testComma + testRackAboveMax },
+			wantErr: nameRackList + wantRackRangeAt2 + testRackAboveMax,
 		},
 		{
 			// The list is checked before the filters are counted, so the error names
@@ -397,15 +419,41 @@ func TestValidatePartitionFilters_Overlap(t *testing.T) {
 	}
 }
 
-// TestBackup_PartitionFilters_Overlap checks through the public method that a
-// partition list whose filters overlap is rejected.
+// TestBackup_PartitionFilters_Overlap checks through the public method, which parses
+// the list with backup-go, that a partition list whose filters overlap is rejected.
 func TestBackup_PartitionFilters_Overlap(t *testing.T) {
 	t.Parallel()
 
-	b := &Backup{Namespace: testNamespace, PartitionList: "0-100,50"}
+	tests := []struct {
+		name    string
+		give    string
+		wantErr bool
+	}{
+		{name: "partition inside a range", give: "0-100,50", wantErr: true},
+		{name: "partition after the end of a range", give: "0-100,100"},
+		{name: "duplicate partition", give: "100,100", wantErr: true},
+		{name: "last partition after all others", give: "0-4095,4095"},
+		{name: "last partition inside all partitions", give: "4095,0-4096", wantErr: true},
+		{name: "digest inside a range", give: "0-4096," + testDigest, wantErr: true},
+		{name: "duplicate digest", give: testDigest + testComma + testDigest, wantErr: true},
+		{name: "digest outside a range", give: "0-100," + testDigest},
+	}
 
-	_, err := b.PartitionFilters()
-	require.ErrorContains(t, err, wantOverlapped)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := &Backup{Namespace: testNamespace, PartitionList: tt.give}
+
+			_, err := b.PartitionFilters()
+			if tt.wantErr {
+				require.ErrorContains(t, err, wantOverlapped)
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
 }
 
 // TestBackup_PartitionFilters_Padded checks that the partition list is passed on
@@ -417,7 +465,11 @@ func TestBackup_PartitionFilters_Padded(t *testing.T) {
 
 	filters, err := b.PartitionFilters()
 	require.NoError(t, err)
-	assert.Len(t, filters, 2)
+	require.Len(t, filters, 2)
+	assert.Equal(t, 0, filters[0].Begin)
+	assert.Equal(t, 100, filters[0].Count)
+	assert.Equal(t, 200, filters[1].Begin)
+	assert.Equal(t, 1, filters[1].Count)
 }
 
 // TestRestore_ValidateLists checks that Validate rejects every list of the restore
@@ -477,6 +529,24 @@ func TestRestore_ValidateLists(t *testing.T) {
 			name:    "namespace with a trailing comma",
 			give:    func(r *Restore) { r.Namespace = testTrailingA },
 			wantErr: nameNamespace + wantEmptyAt2Suffix,
+		},
+		{
+			// A blank set list would restore every set of the backup.
+			name:    "blank restore set list",
+			give:    func(r *Restore) { r.SetList = testBlank },
+			wantErr: wantSetListBlank,
+		},
+		{
+			name: "blank restore set list in validate-only mode",
+			give: func(r *Restore) {
+				r.SetList, r.ValidateOnly = testBlank, true
+			},
+			wantErr: wantSetListBlank,
+		},
+		{
+			name:    "blank restore bin list",
+			give:    func(r *Restore) { r.BinList = testBlank },
+			wantErr: wantBinListBlank,
 		},
 		{
 			name:    "restore set list with a trailing comma",
