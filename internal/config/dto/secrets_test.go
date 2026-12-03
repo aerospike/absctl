@@ -366,6 +366,21 @@ func TestBackup_LoadSecrets_TLSDisabled(t *testing.T) {
 	assert.Equal(t, testutil.SecretRefPathMissing, derefString(backup.Cluster.TLS.CaFile))
 }
 
+// TestBackup_LoadSecrets_AgentTLSWithoutCA checks that Secret Agent TLS settings
+// without a CA file are rejected before the agent is contacted: the reference is
+// left unresolved.
+func TestBackup_LoadSecrets_AgentTLSWithoutCA(t *testing.T) {
+	t.Parallel()
+
+	fixture := testutil.NewSecretAgentFixture(t)
+
+	backup := newSecretBackup(t, fixture, map[string]string{pathPassword: testutil.SecretRefPlain})
+	backup.SecretAgent.TLSName = new(fixture.Host)
+
+	require.EqualError(t, backup.LoadSecrets(t.Context()), "secret-agent.tls-name requires secret-agent.ca-file")
+	assert.Equal(t, testutil.SecretRefPlain, derefString(backup.Cluster.Password))
+}
+
 // secretLoader is a DTO of a configuration file.
 type secretLoader interface {
 	LoadSecrets(ctx context.Context) error

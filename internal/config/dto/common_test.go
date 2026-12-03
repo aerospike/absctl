@@ -401,3 +401,22 @@ func TestCluster_ToModelClientPolicy(t *testing.T) {
 		assert.Equal(t, int64(0), policy.LoginTimeout)
 	})
 }
+
+// TestCluster_TLSEnableAloneUsesTLS pins that enable: true without any other TLS
+// setting gives the Aerospike client a TLS configuration, verified against the
+// system roots, instead of a nil one, which means plaintext. It tests the behavior
+// of tools-common-go (fixed in v0.5.1), not a check of absctl: it guards against a
+// regression when that dependency is upgraded.
+func TestCluster_TLSEnableAloneUsesTLS(t *testing.T) {
+	t.Parallel()
+
+	c := &Cluster{TLS: &ClusterTLS{Enable: new(true)}}
+
+	cfg, err := c.ToAerospikeConfig()
+	require.NoError(t, err)
+
+	policy, err := cfg.NewClientPolicy()
+	require.NoError(t, err)
+	require.NotNil(t, policy.TlsConfig)
+	assert.False(t, policy.TlsConfig.InsecureSkipVerify)
+}

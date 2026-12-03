@@ -118,6 +118,9 @@ func defaultCluster() Cluster {
 	}
 }
 
+// ToAerospikeConfig converts the cluster section to the Aerospike connection
+// configuration. While TLS is disabled, the TLS settings are ignored: they are
+// neither parsed nor validated, and loadSecrets does not resolve their references.
 func (c *Cluster) ToAerospikeConfig() (*client.AerospikeConfig, error) {
 	if c == nil {
 		return nil, fmt.Errorf("cluster cannot be nil")

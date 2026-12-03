@@ -15,10 +15,19 @@
 package models
 
 import (
+	"strings"
 	"testing"
 
+	sa "github.com/aerospike/tools-common-go/secretagent"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+)
+
+// File paths of the TLS settings of the agent.
+const (
+	testCaFile   = "/path/to/ca.pem"
+	testCertFile = "/path/to/cert.pem"
+	testKeyFile  = "/path/to/key.pem"
 )
 
 func TestSecretAgent_Validate(t *testing.T) {
@@ -114,10 +123,10 @@ func TestSecretAgent_Validate(t *testing.T) {
 				Address:            "secure.example.com",
 				Port:               4333,
 				TimeoutMillisecond: 10000,
-				CaFile:             "/path/to/ca.pem",
+				CaFile:             testCaFile,
 				TLSName:            "example.com",
-				CertFile:           "/path/to/cert.pem",
-				KeyFile:            "/path/to/key.pem",
+				CertFile:           testCertFile,
+				KeyFile:            testKeyFile,
 				IsBase64:           true,
 			},
 			wantErr: false,
@@ -150,6 +159,74 @@ func TestSecretAgent_Validate(t *testing.T) {
 	}
 }
 
+// TestSecretAgent_TLSSettingWithoutCA checks that a TLS setting of a configured
+// Secret Agent is reported without a CA file, with which alone the agent client
+// uses TLS.
+func TestSecretAgent_TLSSettingWithoutCA(t *testing.T) {
+	t.Parallel()
+
+	const (
+		address = "agent.local"
+		tlsName = "agent.example.com"
+	)
+
+	tests := []struct {
+		name string
+		give *SecretAgent
+		want string
+	}{
+		{name: "nil agent"},
+		{name: "no TLS settings", give: &SecretAgent{Address: address}},
+		{name: "CA file only", give: &SecretAgent{Address: address, CaFile: testCaFile}},
+		{
+			name: "all TLS settings with CA file",
+			give: &SecretAgent{Address: address, CaFile: testCaFile, CertFile: testCertFile, KeyFile: testKeyFile, TLSName: tlsName},
+		},
+		{
+			// An agent without an address is not used.
+			name: "TLS name without address",
+			give: &SecretAgent{TLSName: tlsName},
+		},
+		{
+			// An agent on a unix socket is local and takes no TLS.
+			name: "TLS name on a unix socket",
+			give: &SecretAgent{ConnectionType: sa.ConnectionTypeUDS, Address: address, TLSName: tlsName},
+		},
+		{
+			name: "TLS name on a unix socket in upper case",
+			give: &SecretAgent{ConnectionType: strings.ToUpper(sa.ConnectionTypeUDS), Address: address, TLSName: tlsName},
+		},
+		{
+			name: "cert and key files without CA file",
+			give: &SecretAgent{Address: address, CertFile: testCertFile, KeyFile: testKeyFile},
+			want: "cert-file",
+		},
+		{
+			name: "key file without CA file",
+			give: &SecretAgent{Address: address, KeyFile: testKeyFile},
+			want: "key-file",
+		},
+		{
+			name: "TLS name without CA file",
+			give: &SecretAgent{Address: address, TLSName: tlsName},
+			want: "tls-name",
+		},
+		{
+			name: "TLS name over TCP in upper case",
+			give: &SecretAgent{ConnectionType: strings.ToUpper(sa.ConnectionTypeTCP), Address: address, TLSName: tlsName},
+			want: "tls-name",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.give.TLSSettingWithoutCA())
+		})
+	}
+}
+
 // Secret Agent Tests
 func TestMapSecretAgentConfig_Success(t *testing.T) {
 	t.Parallel()
@@ -159,9 +236,9 @@ func TestMapSecretAgentConfig_Success(t *testing.T) {
 		ConnectionType:     "tcp",
 		Port:               8080,
 		TimeoutMillisecond: 1000,
-		CaFile:             "/path/to/ca.pem",
-		CertFile:           "/path/to/cert.pem",
-		KeyFile:            "/path/to/key.pem",
+		CaFile:             testCaFile,
+		CertFile:           testCertFile,
+		KeyFile:            testKeyFile,
 		TLSName:            "example.com",
 		IsBase64:           true,
 	}
@@ -172,9 +249,9 @@ func TestMapSecretAgentConfig_Success(t *testing.T) {
 	assert.Equal(t, "tcp", *secretAgentConfig.ConnectionType)
 	assert.Equal(t, 8080, *secretAgentConfig.Port)
 	assert.Equal(t, 1000, *secretAgentConfig.TimeoutMillisecond)
-	assert.Equal(t, "/path/to/ca.pem", *secretAgentConfig.CaFile)
-	assert.Equal(t, "/path/to/cert.pem", *secretAgentConfig.CertFile)
-	assert.Equal(t, "/path/to/key.pem", *secretAgentConfig.KeyFile)
+	assert.Equal(t, testCaFile, *secretAgentConfig.CaFile)
+	assert.Equal(t, testCertFile, *secretAgentConfig.CertFile)
+	assert.Equal(t, testKeyFile, *secretAgentConfig.KeyFile)
 	assert.Equal(t, "example.com", *secretAgentConfig.TLSName)
 	assert.True(t, *secretAgentConfig.IsBase64)
 }

@@ -44,6 +44,9 @@ const (
 	argTLSName        = "--tls-name"
 	argTLSCaPath      = "--tls-capath"
 	argTLSProtocols   = "--tls-protocols"
+	argSaTLSName      = "--sa-tls-name"
+	argSaCertFile     = "--sa-cert-file"
+	argSaKeyFile      = "--sa-key-file"
 	argKeyFile        = "--encryption-key-file"
 	argKeyEnv         = "--encryption-key-env"
 	argKeySecret      = "--encryption-key-secret"
@@ -558,6 +561,89 @@ func TestPasswordFlags_SetWithoutPreRun(t *testing.T) {
 
 	assert.Equal(t, testutil.SecretMarker, f.aerospike.Password.String())
 	assert.Equal(t, testutil.SecretSourcePassword, f.aerospike.TLSKeyFilePass.String())
+}
+
+// TestApp_PreRun_AgentTLSWithoutCA checks that PreRun rejects Secret Agent TLS
+// settings without a CA file before the agent is contacted: the reference is left
+// unresolved.
+func TestApp_PreRun_AgentTLSWithoutCA(t *testing.T) {
+	t.Parallel()
+
+	const wantRequiresCA = " requires --sa-ca-file"
+
+	fixture := testutil.NewSecretAgentFixture(t)
+
+	tests := []struct {
+		name    string
+		give    []string
+		wantErr string
+	}{
+		{
+			name:    "TLS name",
+			give:    []string{argSaTLSName, fixture.Host},
+			wantErr: argSaTLSName + wantRequiresCA,
+		},
+		{
+			name:    "cert file",
+			give:    []string{argSaCertFile, fixture.ExistingFile},
+			wantErr: argSaCertFile + wantRequiresCA,
+		},
+		{
+			name:    "key file",
+			give:    []string{argSaKeyFile, fixture.ExistingFile},
+			wantErr: argSaKeyFile + wantRequiresCA,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cmd, f := newSecretCmd(t)
+			require.NoError(t, cmd.ParseFlags(append(append(agentArgs(fixture), tt.give...),
+				argUser, testutil.SecretRefPlain)))
+
+			require.EqualError(t, f.app.PreRun(cmd, f.secretAgent.GetSecretAgent()), tt.wantErr)
+			assert.Equal(t, testutil.SecretRefPlain, f.aerospike.User)
+		})
+	}
+}
+
+// TestApp_PreRun_AgentTLSOnUnixSocket checks that PreRun does not require a CA
+// file for an agent on a unix socket, which is local and takes no TLS: the TLS
+// settings reach the agent client, which fails to connect to the missing socket.
+func TestApp_PreRun_AgentTLSOnUnixSocket(t *testing.T) {
+	t.Parallel()
+
+	socket := filepath.Join(t.TempDir(), "missing.sock")
+
+	cmd, f := newSecretCmd(t)
+	require.NoError(t, cmd.ParseFlags([]string{
+		"--sa-connection-type", "unix", "--sa-address", socket,
+		argSaTLSName, "agent.example.com", argUser, testutil.SecretRefPlain,
+	}))
+
+	err := f.app.PreRun(cmd, f.secretAgent.GetSecretAgent())
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "--sa-ca-file")
+}
+
+// TestTLSEnableAloneUsesTLS pins that --tls-enable without any other TLS flag gives
+// the Aerospike client a TLS configuration, verified against the system roots,
+// instead of a nil one, which means plaintext. It tests the behavior of
+// tools-common-go (fixed in v0.5.1), not a check of absctl: it guards against a
+// regression when that dependency is upgraded.
+func TestTLSEnableAloneUsesTLS(t *testing.T) {
+	t.Parallel()
+
+	cmd, f := newSecretCmd(t)
+	require.NoError(t, cmd.ParseFlags([]string{argTLSEnable}))
+	require.NoError(t, f.app.PreRun(cmd, f.secretAgent.GetSecretAgent()))
+
+	policy, err := f.aerospike.NewAerospikeConfig().NewClientPolicy()
+	require.NoError(t, err)
+	require.NotNil(t, policy.TlsConfig)
+	assert.False(t, policy.TlsConfig.InsecureSkipVerify)
 }
 
 func TestApp_PreRun_NoSecretAgent(t *testing.T) {
