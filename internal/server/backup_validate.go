@@ -42,7 +42,13 @@ var errBackupInvalid = errors.New("backup is not valid")
 // BackupValidate validates the backup identified by the configured job ID, read from
 // under the configured path. The report is printed whatever the outcome, and a backup
 // it finds unusable fails the command.
+//
+// It requires the Validation section of the backup configuration.
 func (s *Service) BackupValidate(ctx context.Context) error {
+	if s.backupCfg == nil || s.backupCfg.Validation == nil {
+		return fmt.Errorf("failed to validate backup: %w", errCommandConfig)
+	}
+
 	// The issues file is checked before anything is read from the storage, so that a
 	// file that cannot be written fails the command right away rather than at the
 	// first issue found, possibly long into the run.

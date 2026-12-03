@@ -16,6 +16,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -42,7 +43,13 @@ var terminalRestoreStates = map[infomodels.RestoreState]bool{
 // confirmed the namespace holds a restore to abort, and waits for the namespace to report
 // that it holds one no longer. With Async set it returns as soon as the cluster accepts
 // the abort.
+//
+// It requires the Abort section of the restore configuration.
 func (s *Service) AbortRestore(ctx context.Context) error {
+	if s.restoreCfg == nil || s.restoreCfg.Abort == nil {
+		return fmt.Errorf("failed to abort restore: %w", errCommandConfig)
+	}
+
 	client, err := s.newInfoClient(ctx)
 	if err != nil {
 		return err

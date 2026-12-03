@@ -87,8 +87,7 @@ func (f *ServerRestore) NewFlagSet() *pflag.FlagSet {
 			"namespace to clients, empties it and hydrates its partitions from\n"+
 			"strict backups only. fuzzy writes the records into the live namespace,\n"+
 			"from a single fuzzy backup, or from one or more strict backups.\n"+
-			"The value is case-insensitive. If empty, the server default is used,\n"+
-			"which is strict.\n"+
+			"The value is case-insensitive. Required.\n"+
 			"The flags below apply to one policy only: --hydrate-replica to strict,\n"+
 			"the others to fuzzy. A flag that is not set is not sent, and the server\n"+
 			"applies its default, which is the default shown.")

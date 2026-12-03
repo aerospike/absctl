@@ -38,6 +38,11 @@ var (
 	// the two it was given.
 	errServiceConfig = errors.New("exactly one of the backup and restore configurations must be set")
 
+	// errCommandConfig is returned when a command is run on a service whose
+	// configuration lacks the section of that command: each command reads only its own
+	// section, and the service is built with the section of the command it serves.
+	errCommandConfig = errors.New("configuration of the command is not set")
+
 	// errVersionUnsupported is returned when the oldest node in the cluster is too old
 	// to serve server-integrated backup and restore.
 	errVersionUnsupported = errors.New("does not support integrated backup")

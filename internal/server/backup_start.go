@@ -28,7 +28,13 @@ import (
 // StartBackup initiates a backup process using the service's configured backup settings,
 // then follows the job it started until the backup reaches a terminal state. With Async
 // set it returns as soon as the cluster accepts the job.
+//
+// It requires the Start section of the backup configuration.
 func (s *Service) StartBackup(ctx context.Context) error {
+	if s.backupCfg == nil || s.backupCfg.Start == nil {
+		return fmt.Errorf("failed to start backup: %w", errCommandConfig)
+	}
+
 	client, err := s.newInfoClient(ctx)
 	if err != nil {
 		return err

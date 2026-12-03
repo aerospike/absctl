@@ -47,8 +47,8 @@ type ServerCommon struct {
 	NoIndexes bool
 	NoUDFs    bool
 	// Policy is the consistency policy of the job, in any case. The values accepted by
-	// backup and restore differ and are checked by each of them. Empty leaves it to the
-	// server default.
+	// backup and restore differ and are checked by each of them. Empty leaves the policy
+	// of a backup to the server default; a restore requires one.
 	Policy string
 	// Async returns from the start command as soon as the cluster accepts the job,
 	// instead of following the job until it ends.

@@ -1012,12 +1012,16 @@ func TestDecodeServerServiceConfigErrors(t *testing.T) {
 func TestDecodeServerRestoreHydrateReplica(t *testing.T) {
 	t.Parallel()
 
-	const restoreSection = `
+	const (
+		restoreSection = `
 restore:
   namespace: test
   backup-ids:
     - 261025T120000-ab12
 `
+		strictSection = restoreSection + "  policy: strict\n"
+		hydrateTrue   = "  hydrate-replica: true\n"
+	)
 
 	tests := []struct {
 		name       string
@@ -1025,12 +1029,18 @@ restore:
 		want       *bool
 		wantErrMsg string
 	}{
-		{name: "left out", giveYAML: restoreSection},
-		{name: "false", giveYAML: restoreSection + "  hydrate-replica: false\n", want: new(false)},
-		{name: "true", giveYAML: restoreSection + "  hydrate-replica: true\n", want: new(true)},
+		{name: "left out", giveYAML: strictSection},
+		{name: "false", giveYAML: strictSection + "  hydrate-replica: false\n", want: new(false)},
+		{name: "true", giveYAML: strictSection + hydrateTrue, want: new(true)},
+		{
+			// The policy has no default: a cold restore is never started by leaving it out.
+			name:       "without a policy",
+			giveYAML:   restoreSection,
+			wantErrMsg: "policy is required",
+		},
 		{
 			name:       "with the fuzzy policy",
-			giveYAML:   restoreSection + "  policy: fuzzy\n  hydrate-replica: true\n",
+			giveYAML:   restoreSection + "  policy: fuzzy\n" + hydrateTrue,
 			want:       new(true),
 			wantErrMsg: "hydrate-replica requires policy strict",
 		},

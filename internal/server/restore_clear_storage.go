@@ -68,7 +68,13 @@ var preparedNamespaceStates = map[infomodels.NamespaceState]bool{
 // job on every node that needs it, and waits for the namespace to become ready for the
 // restore, which the cluster then starts on its own. With Async set it returns as soon as
 // the nodes accept the clear.
+//
+// It requires the ClearStorage section of the restore configuration.
 func (s *Service) ClearRestoreStorage(ctx context.Context) error {
+	if s.restoreCfg == nil || s.restoreCfg.ClearStorage == nil {
+		return fmt.Errorf("failed to clear restore storage: %w", errCommandConfig)
+	}
+
 	client, err := s.newInfoClient(ctx)
 	if err != nil {
 		return err
