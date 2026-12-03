@@ -677,20 +677,6 @@ func TestMapScanPolicy_Errors(t *testing.T) {
 	}
 }
 
-func TestSplitByComma_EmptyString(t *testing.T) {
-	t.Parallel()
-
-	result := SplitByComma("")
-	assert.Nil(t, result)
-}
-
-func TestSplitByComma_NonEmptyString(t *testing.T) {
-	t.Parallel()
-
-	result := SplitByComma("item1,item2,item3")
-	assert.Equal(t, []string{"item1", "item2", "item3"}, result)
-}
-
 func TestRecordExistsAction(t *testing.T) {
 	t.Parallel()
 
@@ -871,22 +857,27 @@ func TestParseRacks(t *testing.T) {
 			racks:       "1,abc,3",
 			expected:    nil,
 			expectError: true,
-			errorText:   "failed to parse racks",
+			errorText:   `rack-list element at position 2 must be a rack id, got "abc"`,
 		},
 		{
 			name:        "Invalid Rack - Negative Value",
 			racks:       "1,-2,3",
 			expected:    nil,
 			expectError: true,
-			errorText:   "rack id -2 invalid, should be non-negative number",
+			errorText:   fmt.Sprintf("rack-list element at position 2 must be between 0 and %d, got -2", MaxRack),
 		},
 		{
 			name:        "Invalid Rack - Exceeds MaxRack",
 			racks:       fmt.Sprintf("1,%d,3", MaxRack+1),
 			expected:    nil,
 			expectError: true,
-			errorText: fmt.Sprintf("rack id %d invalid, should not exceed %d",
-				MaxRack+1, MaxRack),
+			errorText: fmt.Sprintf("rack-list element at position 2 must be between 0 and %d, got %d",
+				MaxRack, MaxRack+1),
+		},
+		{
+			name:     "Racks at the bounds",
+			racks:    fmt.Sprintf("0,%d", MaxRack),
+			expected: []int{0, MaxRack},
 		},
 		{
 			name:     "Empty Input",

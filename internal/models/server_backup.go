@@ -17,6 +17,7 @@ package models
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -95,14 +96,8 @@ func (s *ServerBackup) Validate() error {
 // validateSetList rejects the set of the multi-record transaction monitor records, which
 // a backup cannot name. The rest of the list is checked by ServerCommon.
 func (s *ServerBackup) validateSetList() error {
-	if s.SetList == "" {
-		return nil
-	}
-
-	for name := range strings.SplitSeq(s.SetList, serverNameListSeparator) {
-		if name == mrtMonitorSet {
-			return fmt.Errorf("set-list must not name the MRT monitor set %s", mrtMonitorSet)
-		}
+	if slices.Contains(SplitList(s.SetList), mrtMonitorSet) {
+		return fmt.Errorf("set-list must not name the MRT monitor set %s", mrtMonitorSet)
 	}
 
 	return nil

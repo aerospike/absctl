@@ -83,6 +83,12 @@ func (b *Backup) Validate() error {
 		return nil
 	}
 
+	// The lists are checked first, so that the checks below, which only ask whether a
+	// list is set, see a list that is valid.
+	if err := b.validateLists(); err != nil {
+		return err
+	}
+
 	if !b.Estimate && b.OutputFile == "" && b.Directory == "" {
 		return fmt.Errorf("must specify either estimate, output-file or directory")
 	}
@@ -203,7 +209,7 @@ func (b *Backup) resolveFilters() ([]*aerospike.PartitionFilter, error) {
 	}
 
 	if b.PartitionList != "" {
-		filters, err := backup.ParsePartitionFilterListString(b.Namespace, b.PartitionList)
+		filters, err := backup.ParsePartitionFilterListString(b.Namespace, JoinList(b.PartitionList))
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse partition filter list: %w", err)
 		}
@@ -214,48 +220,68 @@ func (b *Backup) resolveFilters() ([]*aerospike.PartitionFilter, error) {
 	return []*aerospike.PartitionFilter{backup.NewPartitionFilterAll()}, nil
 }
 
-// Racks parses a comma-separated string of rack IDs into a slice of positive integers.
+// Racks parses the rack list, the racks to back up, into rack IDs.
 // Returns an error if any ID is invalid or exceeds the allowed maximum limit.
 func (b *Backup) Racks() ([]int, error) {
-	racksStringSlice := SplitByComma(b.RackList)
-	racksIntSlice := make([]int, 0, len(racksStringSlice))
+	return parseRackIDs("rack-list", b.RackList)
+}
 
-	for i := range racksStringSlice {
-		rackID, err := strconv.Atoi(racksStringSlice[i])
-		if err != nil {
-			return nil, fmt.Errorf("failed to parse racks: %w", err)
-		}
+// PreferredRacks parses the racks to prefer when reading records into rack IDs.
+// Returns an error if any ID is invalid or exceeds the allowed maximum limit.
+func (b *Backup) PreferredRacks() ([]int, error) {
+	return parseRackIDs("prefer-racks", b.PreferRacks)
+}
 
-		if rackID < 0 {
-			return nil, fmt.Errorf("rack id %d invalid, should be non-negative number", rackID)
-		}
-
-		if rackID > MaxRack {
-			return nil, fmt.Errorf("rack id %d invalid, should not exceed %d", rackID, MaxRack)
-		}
-
-		racksIntSlice = append(racksIntSlice, rackID)
+// ClientRacks returns the rack IDs the client is given: the rack list if set, else the
+// racks to prefer.
+func (b *Backup) ClientRacks() ([]int, error) {
+	if b.RackList != "" {
+		return b.Racks()
 	}
 
-	return racksIntSlice, nil
+	return b.PreferredRacks()
 }
 
-// Nodes maps the NodeList string into a slice of node names by splitting it using commas.
-// Returns nil if empty.
+// parseRackIDs parses list, the value of the setting name, into rack IDs.
+func parseRackIDs(name, list string) ([]int, error) {
+	elements, err := ParseList(name, list)
+	if err != nil {
+		return nil, err
+	}
+
+	rackIDs := make([]int, 0, len(elements))
+
+	for i, e := range elements {
+		// The conversion error is not wrapped: the element and its position say more.
+		rackID, err := strconv.Atoi(e)
+		if err != nil {
+			return nil, fmt.Errorf("%s element at position %d must be a rack id, got %q", name, i+1, e)
+		}
+
+		if rackID < 0 || rackID > MaxRack {
+			return nil, fmt.Errorf("%s element at position %d must be between 0 and %d, got %d",
+				name, i+1, MaxRack, rackID)
+		}
+
+		rackIDs = append(rackIDs, rackID)
+	}
+
+	return rackIDs, nil
+}
+
+// Nodes returns the node list as node names. Returns nil if empty.
 func (b *Backup) Nodes() []string {
-	return SplitByComma(b.NodeList)
+	return SplitList(b.NodeList)
 }
 
-// Sets maps the Sets string into a slice of set names by splitting it using commas.
-// Returns nil if empty.
+// Sets returns the set list as set names. Returns nil if empty.
 func (b *Backup) Sets() []string {
-	return SplitByComma(b.SetList)
+	return SplitList(b.SetList)
 }
 
-// Bins maps the BinList string into a slice of bin names by splitting it using commas.
-// Returns nil if empty.
+// Bins returns the bin list as bin names. Returns nil if empty.
 func (b *Backup) Bins() []string {
-	return SplitByComma(b.BinList)
+	return SplitList(b.BinList)
 }
 
 // ModifiedBeforeTime maps the ModifiedBefore string into a UTC time.
@@ -323,6 +349,38 @@ func (b *Backup) validateSingleFilter() error {
 	return nil
 }
 
+// validateLists checks every list: none may hold an empty element, and the rack lists
+// hold rack IDs. The racks to prefer need the replica policy that prefers racks, which
+// the rack list and the node list replace with reading from the masters, so they are
+// not allowed together.
+func (b *Backup) validateLists() error {
+	if err := b.Common.validateLists(); err != nil {
+		return err
+	}
+
+	if _, err := ParseList("node-list", b.NodeList); err != nil {
+		return err
+	}
+
+	if _, err := ParseList("partition-list", b.PartitionList); err != nil {
+		return err
+	}
+
+	if _, err := b.Racks(); err != nil {
+		return err
+	}
+
+	if _, err := b.PreferredRacks(); err != nil {
+		return err
+	}
+
+	if b.PreferRacks != "" && (b.RackList != "" || b.NodeList != "") {
+		return fmt.Errorf("prefer-racks is mutually exclusive with rack-list and node-list")
+	}
+
+	return nil
+}
+
 func validateFilePrefix(prefix string) error {
 	if prefix == "" {
 		return nil
@@ -368,31 +426,19 @@ func validateFilePrefix(prefix string) error {
 	return nil
 }
 
+// validatePartitionFilters rejects filters that overlap, which would back up the
+// partitions they share twice. Every filter covers the Count partitions from Begin: a
+// range covers many, a partition ID or a digest covers one.
 func validatePartitionFilters(partitionFilters []*aerospike.PartitionFilter) error {
-	if len(partitionFilters) < 1 {
-		return nil
-	}
-
-	beginMap := make(map[int]bool)
-	intervals := make([][2]int, 0)
+	intervals := make([][2]int, 0, len(partitionFilters))
 
 	for _, filter := range partitionFilters {
-		switch {
-		case filter.Count == 1:
-			if beginMap[filter.Begin] {
-				return fmt.Errorf("duplicate begin value %d for count = 1", filter.Begin)
-			}
-
-			beginMap[filter.Begin] = true
-		case filter.Count > 1:
-			begin := filter.Begin
-			// To calculate an interval, we start from `Begin` and go till `Count`,
-			// so we should do -1 as we start counting from 0.
-			end := filter.Begin + filter.Count - 1
-			intervals = append(intervals, [2]int{begin, end})
-		default:
+		if filter.Count < 1 {
 			return fmt.Errorf("invalid partition filter count: %d", filter.Count)
 		}
+
+		// The interval is inclusive, so it ends at Count-1 partitions after Begin.
+		intervals = append(intervals, [2]int{filter.Begin, filter.Begin + filter.Count - 1})
 	}
 
 	sort.Slice(intervals, func(i, j int) bool {
@@ -410,15 +456,6 @@ func validatePartitionFilters(partitionFilters []*aerospike.PartitionFilter) err
 	}
 
 	return nil
-}
-
-// SplitByComma splits a comma-separated string into a slice of strings. Returns nil if the input string is empty.
-func SplitByComma(s string) []string {
-	if s == "" {
-		return nil
-	}
-
-	return strings.Split(s, ",")
 }
 
 // ParseLocalTimeToUTC parces local time to UTC.

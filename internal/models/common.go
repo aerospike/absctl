@@ -69,3 +69,16 @@ func (c *Common) Validate() error {
 
 	return nil
 }
+
+// validateLists checks the set and bin lists: neither may hold an empty element.
+func (c *Common) validateLists() error {
+	if _, err := ParseList("set-list", c.SetList); err != nil {
+		return err
+	}
+
+	if _, err := ParseList("bin-list", c.BinList); err != nil {
+		return err
+	}
+
+	return nil
+}

@@ -166,6 +166,25 @@ func TestServiceBackupRequest(t *testing.T) {
 			},
 		},
 		{
+			// White space around the list elements is not sent.
+			name: "padded lists",
+			give: &models.ServerBackup{
+				Namespace: testRequestNamespace,
+				SetList:   testRequestSetListPadded,
+				BinList:   " bin1 ",
+			},
+			want: func() *infomodels.RequestBackup {
+				common := testRequestCommon()
+				common.SetList = testRequestSetList
+
+				return &infomodels.RequestBackup{
+					RequestCommon: common,
+					NoConfig:      new(false),
+					BinList:       testRequestBinList,
+				}
+			},
+		},
+		{
 			name: "strict policy",
 			give: &models.ServerBackup{
 				Namespace: testRequestNamespace,

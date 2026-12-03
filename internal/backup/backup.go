@@ -97,11 +97,16 @@ func NewService(
 		return nil, fmt.Errorf("failed to initialize state reader: %w", err)
 	}
 
+	racks, err := cfg.Backup.ClientRacks()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get client racks: %w", err)
+	}
+
 	svc.aerospikeClient, err = storage.NewAerospikeClient(
 		ctx,
 		cfg.ClientConfig,
 		cfg.ClientPolicy,
-		backupConfig.RackList,
+		racks,
 		0,
 		logger)
 	if err != nil {

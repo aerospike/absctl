@@ -25,19 +25,25 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// errMsgEmptyElementSuffix ends the error for a list with an empty element.
+const errMsgEmptyElementSuffix = " must not contain an empty element"
+
 const (
-	testParamName          = "param"
-	errMsgParamLen         = "param exceeds the maximum length of "
-	errMsgParamUTF8        = "param must be valid UTF-8 with no control characters"
-	errMsgParamASCII       = "param must be printable ASCII"
-	errMsgParamDelim       = "param must not contain '|'"
-	errMsgParamUnsafe      = "param must not contain ';' or a newline"
-	errMsgParamSeparators  = "param must not contain ':', ';' or '='"
-	errMsgParamSlash       = "param must not contain '/' or '..'"
-	errMsgParamEmptyEntry  = "param must not contain an empty entry"
-	errMsgNamespaceTooLong = "namespace exceeds the maximum length of 31"
-	errMsgSetListEntry     = "set-list entry"
-	errMsgRetryMultiplier  = "retry-multiplier must be at least 1.0"
+	testParamName           = "param"
+	testDuplicateSets       = "set1,set1"
+	errMsgParamLen          = "param exceeds the maximum length of "
+	errMsgParamUTF8         = "param must be valid UTF-8 with no control characters"
+	errMsgParamASCII        = "param must be printable ASCII"
+	errMsgParamDelim        = "param must not contain '|'"
+	errMsgParamUnsafe       = "param must not contain ';' or a newline"
+	errMsgParamSeparators   = "param must not contain ':', ';' or '='"
+	errMsgParamSlash        = "param must not contain '/' or '..'"
+	errMsgParamEmptyElement = testParamName + errMsgEmptyElementSuffix
+	errMsgParamDuplicate    = `param contains duplicate entry "set1"`
+	errMsgMRTMonitorSet     = "set-list must not name the MRT monitor set"
+	errMsgNamespaceTooLong  = "namespace exceeds the maximum length of 31"
+	errMsgSetListEntry      = "set-list entry"
+	errMsgRetryMultiplier   = "retry-multiplier must be at least 1.0"
 )
 
 func TestValidateServerText(t *testing.T) {
@@ -117,12 +123,18 @@ func TestValidateServerNameList(t *testing.T) {
 		wantErrMsg string
 	}{
 		{name: "unset", give: ""},
+		// A blank list would be sent as no list, so the whole namespace would be used.
+		{name: "blank list", give: testBlank, wantErrMsg: testParamName + wantBlankSuffix},
 		{name: "several names", give: "set1,set2"},
+		{name: "padded names", give: " set1 , set2 "},
+		// The list is sent without the white space, which does not count to its length.
+		{name: "padded list at the limit", give: "a1 , a2 , a3 , a4 , a5 , a6 , a7"},
+		{name: "duplicate once padded", give: "set1, set1", wantErrMsg: errMsgParamDuplicate},
 		{name: "name at the limit", give: strings.Repeat("s", 4)},
 		{name: "name too long", give: "set1," + strings.Repeat("s", 5), wantErrMsg: "exceeds the maximum length of 4"},
-		{name: "empty entry", give: "set1,,set2", wantErrMsg: errMsgParamEmptyEntry},
-		{name: "only a separator", give: ",", wantErrMsg: errMsgParamEmptyEntry},
-		{name: "duplicate", give: "set1,set1", wantErrMsg: `param contains duplicate entry "set1"`},
+		{name: "empty entry", give: "set1,,set2", wantErrMsg: errMsgParamEmptyElement},
+		{name: "only a separator", give: ",", wantErrMsg: errMsgParamEmptyElement},
+		{name: "duplicate", give: testDuplicateSets, wantErrMsg: errMsgParamDuplicate},
 		{name: "list too long", give: strings.Repeat("s,", 10) + "s", wantErrMsg: errMsgParamLen + "20"},
 	}
 
@@ -211,7 +223,7 @@ func TestServerCommon_ValidateServerParams(t *testing.T) {
 		},
 		{
 			name:       "duplicate set",
-			give:       func(s *ServerCommon) { s.SetList = "set1,set1" },
+			give:       func(s *ServerCommon) { s.SetList = testDuplicateSets },
 			wantErrMsg: "set-list contains duplicate entry",
 		},
 		{
@@ -255,7 +267,13 @@ func TestServerBackup_ValidateServerParams(t *testing.T) {
 		{
 			name:       "MRT monitor set",
 			give:       func(s *ServerBackup) { s.SetList = "set1," + mrtMonitorSet },
-			wantErrMsg: "set-list must not name the MRT monitor set",
+			wantErrMsg: errMsgMRTMonitorSet,
+		},
+		{
+			// The server is sent the list without the white space around the names.
+			name:       "padded MRT monitor set",
+			give:       func(s *ServerBackup) { s.SetList = "set1, " + mrtMonitorSet + " " },
+			wantErrMsg: errMsgMRTMonitorSet,
 		},
 		{
 			name: "bin names",
@@ -274,7 +292,17 @@ func TestServerBackup_ValidateServerParams(t *testing.T) {
 		{
 			name:       "empty bin entry",
 			give:       func(s *ServerBackup) { s.BinList = "bin1," },
-			wantErrMsg: "bin-list must not contain an empty entry",
+			wantErrMsg: "bin-list" + errMsgEmptyElementSuffix,
+		},
+		{
+			name:       "blank set list",
+			give:       func(s *ServerBackup) { s.SetList = testBlank },
+			wantErrMsg: wantSetListBlank,
+		},
+		{
+			name:       "blank bin list",
+			give:       func(s *ServerBackup) { s.BinList = testBlank },
+			wantErrMsg: wantBinListBlank,
 		},
 	}
 
@@ -617,7 +645,7 @@ func TestValidateRestoreJob(t *testing.T) {
 			name:          "namespace too long",
 			giveNamespace: strings.Repeat("n", maxServerNamespaceLen+1),
 			giveJobID:     testServerRestoreJobID,
-			wantErrMsg:    "namespace exceeds the maximum length of 31",
+			wantErrMsg:    errMsgNamespaceTooLong,
 		},
 	}
 

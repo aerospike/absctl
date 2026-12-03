@@ -27,12 +27,15 @@ import (
 
 const (
 	testServerRestoreJobID = "restore-job-1"
+	errMsgBackupIDsEmpty   = "backup-ids" + errMsgEmptyElementSuffix
 	testServerSecondJobID  = "261025T130000-cd34"
 	// testServerBackupIDs is the list form a multi-backup restore is given.
-	testServerBackupIDs  = testServerJobID + "," + testServerSecondJobID
-	errMsgJobIDRequired  = "job-id is required"
-	errMsgRequiresFuzzy  = "requires policy fuzzy"
-	errMsgRequiresStrict = "hydrate-replica requires policy strict"
+	testServerBackupIDs = testServerJobID + "," + testServerSecondJobID
+	errMsgJobIDRequired = "job-id is required"
+	// errMsgBackupIDRepeated is the error for a backup id that is given twice.
+	errMsgBackupIDRepeated = `backup-ids must not repeat an id, got "` + testServerJobID + `" twice`
+	errMsgRequiresFuzzy    = "requires policy fuzzy"
+	errMsgRequiresStrict   = "hydrate-replica requires policy strict"
 	// errMsgRestorePolicy is the common part of the unknown restore policy errors.
 	errMsgRestorePolicy = `policy must be strict or fuzzy, got "`
 	// errMsgParallelDownloadThreads is the common part of the parallel download threads
@@ -84,6 +87,11 @@ func TestServerRestore_BackupIDList(t *testing.T) {
 		{
 			name:          "several ids",
 			giveBackupIDs: testServerBackupIDs,
+			want:          []string{testServerJobID, testServerSecondJobID},
+		},
+		{
+			name:          "padded ids",
+			giveBackupIDs: fmt.Sprintf(" %s , %s ", testServerJobID, testServerSecondJobID),
 			want:          []string{testServerJobID, testServerSecondJobID},
 		},
 		{
@@ -577,6 +585,35 @@ func TestServerRestore_Validate(t *testing.T) {
 			wantErrMsg: "backup-ids is required",
 		},
 		{
+			name: "blank backup ids",
+			restore: func() *ServerRestore {
+				restore := validServerRestore()
+				restore.BackupIDs = testBlank
+				return restore
+			},
+			wantErr:    true,
+			wantErrMsg: "backup-ids" + wantBlankSuffix,
+		},
+		{
+			name: "padded backup ids",
+			restore: func() *ServerRestore {
+				restore := validServerRestore()
+				restore.BackupIDs = " " + testServerJobID + " , " + testServerSecondJobID + " "
+				return restore
+			},
+			wantErr: false,
+		},
+		{
+			name: "repeated id once padded",
+			restore: func() *ServerRestore {
+				restore := validServerRestore()
+				restore.BackupIDs = testServerJobID + " , " + testServerJobID
+				return restore
+			},
+			wantErr:    true,
+			wantErrMsg: errMsgBackupIDRepeated,
+		},
+		{
 			name: "empty id inside the backup id list",
 			restore: func() *ServerRestore {
 				restore := validServerRestore()
@@ -584,7 +621,7 @@ func TestServerRestore_Validate(t *testing.T) {
 				return restore
 			},
 			wantErr:    true,
-			wantErrMsg: "backup-ids must not contain an empty id",
+			wantErrMsg: errMsgBackupIDsEmpty,
 		},
 		{
 			name: "backup id of another form in the backup id list",
@@ -604,7 +641,7 @@ func TestServerRestore_Validate(t *testing.T) {
 				return restore
 			},
 			wantErr:    true,
-			wantErrMsg: "backup-ids must not contain an empty id",
+			wantErrMsg: errMsgBackupIDsEmpty,
 		},
 		{
 			name: "repeated id in the backup id list",
@@ -614,7 +651,7 @@ func TestServerRestore_Validate(t *testing.T) {
 				return restore
 			},
 			wantErr:    true,
-			wantErrMsg: `backup-ids must not repeat an id, got "` + testServerJobID + `" twice`,
+			wantErrMsg: errMsgBackupIDRepeated,
 		},
 		{
 			name: "maximum number of backup ids",

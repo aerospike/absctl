@@ -196,6 +196,60 @@ func TestService_CloseIsSafe(t *testing.T) {
 	assert.NotPanics(t, (&Service{}).Close)
 }
 
+// TestNewService_ClientRacks checks that the client is made aware of the racks to back
+// up, or else of the racks to prefer.
+func TestNewService_ClientRacks(t *testing.T) {
+	t.Parallel()
+	testutil.RequireIntegration(t, testutil.ServiceAerospike)
+
+	const testRackID = "0"
+
+	tests := []struct {
+		name          string
+		give          func(b *models.Backup)
+		wantRackIDs   []int
+		wantRackAware bool
+	}{
+		{name: "no racks", give: func(*models.Backup) {}},
+		{
+			name:          "preferred racks",
+			give:          func(b *models.Backup) { b.PreferRacks = testRackID },
+			wantRackIDs:   []int{0},
+			wantRackAware: true,
+		},
+		{
+			name:          "rack list",
+			give:          func(b *models.Backup) { b.RackList = testRackID },
+			wantRackIDs:   []int{0},
+			wantRackAware: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := &models.Backup{
+				FileLimit:             1,
+				Directory:             t.TempDir(),
+				Namespace:             testNamespace,
+				Parallel:              1,
+				InfoMaxRetries:        1,
+				InfoRetriesMultiplier: 1,
+			}
+			tt.give(b)
+
+			svc, err := NewService(t.Context(), newBackupCfg(b), quietLogger())
+			require.NoError(t, err)
+			t.Cleanup(svc.Close)
+
+			policy := svc.aerospikeClient.Cluster().ClientPolicy()
+			assert.ElementsMatch(t, tt.wantRackIDs, policy.RackIds)
+			assert.Equal(t, tt.wantRackAware, policy.RackAware)
+		})
+	}
+}
+
 // TestNewService_ErrorReleasesStorage checks that NewService releases the storage
 // clients of the writer and of the state reader it created when a later step fails.
 func TestNewService_ErrorReleasesStorage(t *testing.T) {

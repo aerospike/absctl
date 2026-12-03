@@ -263,7 +263,7 @@ func newReadRetryPolicy(backoffMs int, multiplier float64, maxAttempts uint) *bM
 
 // prepareDirectoryList parses command line parameters and returns a slice of directory paths.
 func prepareDirectoryList(parentDir, dirList string) []string {
-	result := models.SplitByComma(dirList)
+	result := models.SplitList(dirList)
 	if parentDir != "" {
 		for i := range result {
 			result[i] = path.Join(parentDir, result[i])

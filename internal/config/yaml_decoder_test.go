@@ -333,7 +333,7 @@ type nullDocDecoder struct {
 func nullDocDecoders() []nullDocDecoder {
 	decoders := []nullDocDecoder{
 		{
-			name: "backup",
+			name: sectionBackup,
 			decode: func(ctx context.Context, filename string) (any, error) {
 				return DecodeBackupServiceConfig(ctx, filename)
 			},
@@ -342,7 +342,7 @@ func nullDocDecoders() []nullDocDecoder {
 			},
 		},
 		{
-			name: "restore",
+			name: sectionRestore,
 			decode: func(ctx context.Context, filename string) (any, error) {
 				return DecodeRestoreServiceConfig(ctx, filename)
 			},
@@ -1072,14 +1072,14 @@ func TestDecodeServiceConfig_SecretWithoutAgent(t *testing.T) {
 		give func(ctx context.Context, filename string) error
 	}{
 		{
-			name: "backup",
+			name: sectionBackup,
 			give: func(ctx context.Context, filename string) error {
 				_, err := DecodeBackupServiceConfig(ctx, filename)
 				return err
 			},
 		},
 		{
-			name: "restore",
+			name: sectionRestore,
 			give: func(ctx context.Context, filename string) error {
 				_, err := DecodeRestoreServiceConfig(ctx, filename)
 				return err
@@ -1110,6 +1110,120 @@ func TestDecodeServiceConfig_SecretWithoutAgent(t *testing.T) {
 			err := tt.give(t.Context(), filename)
 			require.ErrorIs(t, err, secrets.ErrNoSecretAgent)
 			assert.ErrorContains(t, err, "cluster.user")
+		})
+	}
+}
+
+// Names of the configuration files and their sections, for the list tests.
+const (
+	nameScanBackupFile      = "scan backup file"
+	nameScanRestoreFile     = "scan restore file"
+	nameSnapshotBackupFile  = "snapshot backup file"
+	nameSnapshotRestoreFile = "snapshot restore file"
+	sectionBackup           = "backup"
+	sectionRestore          = "restore"
+	setListKey              = ".set-list"
+	// wantElementComma ends the error for a YAML list element that holds a comma.
+	wantElementComma = ` element at position 1 must not contain ","`
+)
+
+// TestDtoToServiceConfig_ListElements checks for every configuration file that the
+// conversion rejects a list element that holds a comma, before it is joined with the
+// other elements and would split into two.
+func TestDtoToServiceConfig_ListElements(t *testing.T) {
+	t.Parallel()
+
+	const (
+		elementComma = "a,b"
+
+		wantBackupSets  = sectionBackup + setListKey + wantElementComma
+		wantRestoreSets = sectionRestore + setListKey + wantElementComma
+	)
+
+	tests := []struct {
+		name    string
+		convert func() (any, error)
+		wantErr string
+	}{
+		{name: nameScanBackupFile, convert: func() (any, error) {
+			b := dto.DefaultBackup()
+			b.Backup.SetList = []string{elementComma}
+
+			return dtoToBackupServiceConfig(b)
+		}, wantErr: wantBackupSets},
+		{name: nameScanRestoreFile, convert: func() (any, error) {
+			r := dto.DefaultRestore()
+			r.Restore.SetList = []string{elementComma}
+
+			return dtoToRestoreServiceConfig(r)
+		}, wantErr: wantRestoreSets},
+		{name: nameSnapshotBackupFile, convert: func() (any, error) {
+			b := dto.DefaultServerBackup()
+			b.Backup.SetList = []string{elementComma}
+
+			return dtoToServerBackupServiceConfig(b, ServerBackupCommandStart)
+		}, wantErr: wantBackupSets},
+		{name: nameSnapshotRestoreFile, convert: func() (any, error) {
+			r := dto.DefaultServerRestore()
+			r.Restore.SetList = []string{elementComma}
+
+			return dtoToServerRestoreServiceConfig(r, ServerRestoreCommandStart)
+		}, wantErr: wantRestoreSets},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := tt.convert()
+			require.EqualError(t, err, tt.wantErr)
+			assert.Nil(t, cfg)
+		})
+	}
+}
+
+// TestDecodeServiceConfig_ListsBeforeSecrets checks for every configuration file that
+// an invalid list is reported before the secrets are loaded: the Secret Agent of the
+// file cannot be reached, and its error would otherwise hide the list error.
+func TestDecodeServiceConfig_ListsBeforeSecrets(t *testing.T) {
+	t.Parallel()
+
+	const (
+		// unreachableAgent points to a port that nothing listens on, and the cluster
+		// password is a reference to resolve through it.
+		unreachableAgent = "secret-agent:\n  address: 127.0.0.1\n  port: 1\n" +
+			"cluster:\n  password: secrets:resource:key\n"
+		commaSetList = "  set-list: [\"a,b\"]\n"
+	)
+
+	tests := []struct {
+		name    string
+		section string
+		decode  func(ctx context.Context, filename string) (any, error)
+	}{
+		{name: nameScanBackupFile, section: sectionBackup, decode: func(ctx context.Context, f string) (any, error) {
+			return DecodeBackupServiceConfig(ctx, f)
+		}},
+		{name: nameScanRestoreFile, section: sectionRestore, decode: func(ctx context.Context, f string) (any, error) {
+			return DecodeRestoreServiceConfig(ctx, f)
+		}},
+		{name: nameSnapshotBackupFile, section: sectionBackup, decode: func(ctx context.Context, f string) (any, error) {
+			return DecodeServerBackupServiceConfig(ctx, f, ServerBackupCommandStart)
+		}},
+		{name: nameSnapshotRestoreFile, section: sectionRestore, decode: func(ctx context.Context, f string) (any, error) {
+			return DecodeServerRestoreServiceConfig(ctx, f, ServerRestoreCommandStart)
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			file := createTempFile(t, "lists.yaml", unreachableAgent+tt.section+":\n"+commaSetList)
+
+			cfg, err := tt.decode(t.Context(), file)
+			require.EqualError(t, err, tt.section+setListKey+wantElementComma)
+			assert.Nil(t, cfg)
 		})
 	}
 }
