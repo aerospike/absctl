@@ -182,9 +182,8 @@ type Field struct {
 	// YAMLPath is the dot-separated path of the key in the configuration file.
 	YAMLPath string
 	Kind     Kind
-	// TLS marks a setting that is used only when TLS is enabled for the Aerospike
-	// connection. Its reference is not resolved while TLS is disabled, because the
-	// setting is not used then.
+	// TLS marks a setting of the TLS section of the Aerospike connection, which
+	// requires TLS to be enabled; the help of the Secret Agent section says so.
 	TLS bool
 }
 

@@ -16,6 +16,7 @@ package dto
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 
@@ -29,19 +30,28 @@ const (
 
 // loadSecrets resolves the Secret Agent references of a decoded configuration
 // file. doc is a pointer to the DTO of the file. The settings that accept a
-// reference are the entries of secrets.Fields whose YAML path exists in doc. The
-// TLS settings of cluster are skipped while TLS is disabled, as the DTO-to-model
-// conversion skips them.
+// reference are the entries of secrets.Fields whose YAML path exists in doc.
+//
+// Before the agent is contacted, the TLS settings that would leave a connection
+// in plaintext are rejected: those of the agent without a CA file, and those of
+// cluster while TLS is disabled. The DTO-to-model conversion repeats the latter
+// check, so that it is safe on its own.
 func loadSecrets(ctx context.Context, agent *SecretAgent, cluster *Cluster, doc any) error {
 	root := reflect.ValueOf(doc)
-	tlsEnabled := cluster.TLS != nil && derefBool(cluster.TLS.Enable)
 
-	return secrets.Resolve(ctx, agent.ToModelSecretAgent().Config(),
+	sa := agent.ToModelSecretAgent()
+	if err := sa.ValidateTLS(); err != nil {
+		return fmt.Errorf("invalid TLS configuration: %w", err)
+	}
+
+	if cluster.TLS != nil && !derefBool(cluster.TLS.Enable) {
+		if err := cluster.TLS.checkDisabled(); err != nil {
+			return fmt.Errorf("invalid TLS configuration: %w", err)
+		}
+	}
+
+	return secrets.Resolve(ctx, sa.Config(),
 		func(field secrets.Field) secrets.Target {
-			if field.TLS && !tlsEnabled {
-				return nil
-			}
-
 			return newYAMLTarget(root, field)
 		})
 }

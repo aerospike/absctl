@@ -30,7 +30,8 @@ const (
 	// flagSecretAgentAddress is the flag that configures the Secret Agent. Without
 	// it a Secret Agent reference is an error.
 	flagSecretAgentAddress = "sa-address"
-	// tlsFlagPrefix starts the name of every flag that secrets.Fields marks as TLS.
+	// tlsFlagPrefix starts the name of every TLS flag of the Aerospike connection,
+	// including those that secrets.Fields marks as TLS (see checkTLSFlags).
 	tlsFlagPrefix = "tls-"
 	// helpLineWidth is the longest line of a flag list in a help section.
 	helpLineWidth = 96
@@ -47,8 +48,7 @@ const (
 	// storage flags.
 	textSecretStorageOnly = "Every storage section names the flags whose values can be fetched from the\n" +
 		"Aerospike Secret Agent.\n"
-	textSecretTLS = "The --" + tlsFlagPrefix + "* flags among them are used, and their secrets fetched, " +
-		"only with --" + flagTLSEnable + ".\n"
+	textSecretTLS     = "The --" + tlsFlagPrefix + "* flags among them require --" + flagTLSEnable + ".\n"
 	textSecretNoAgent = "A 'secrets:' value is an error when no Secret Agent is configured with --" +
 		flagSecretAgentAddress + ".\n"
 	// textSecretStorageFlags starts the list that WithSecretFlags adds to a storage

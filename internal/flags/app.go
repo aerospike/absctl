@@ -16,6 +16,7 @@ package flags
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/aerospike/absctl/internal/models"
@@ -109,9 +110,19 @@ func (f *App) GetApp() *models.App {
 // PreRun contains logic that is executed right after flag parsing: it resolves the
 // Secret Agent references of the flags listed in secrets.Fields and reports the
 // errors that the password flags kept back during flag parsing (see
-// deferredPasswordValue).
+// deferredPasswordValue). Before contacting the Secret Agent, it rejects TLS flags
+// set without --tls-enable (see checkTLSFlags) and Secret Agent TLS settings
+// without a CA file (see models.SecretAgent.ValidateTLS).
 func (f *App) PreRun(cmd *cobra.Command, sa *models.SecretAgent) error {
 	fs := cmd.Flags()
+
+	if err := checkTLSFlags(fs); err != nil {
+		return err
+	}
+
+	if err := sa.ValidateTLS(); err != nil {
+		return err
+	}
 
 	err := secrets.Resolve(cmd.Context(), sa.Config(), func(field secrets.Field) secrets.Target {
 		return newFlagTarget(fs, field)
@@ -129,7 +140,8 @@ type flagTarget struct {
 }
 
 // newFlagTarget returns the target of a secret-capable field on the command line,
-// or nil when the field has no flag in fs or is a TLS setting while TLS is disabled.
+// or nil when the field has no flag in fs. A TLS flag set while TLS is disabled is
+// rejected by checkTLSFlags before, so it is never resolved.
 func newFlagTarget(fs *pflag.FlagSet, field secrets.Field) secrets.Target {
 	if field.Flag == "" {
 		return nil
@@ -140,11 +152,45 @@ func newFlagTarget(fs *pflag.FlagSet, field secrets.Field) secrets.Target {
 		return nil
 	}
 
-	if field.TLS && !tlsEnabled(fs) {
+	return flagTarget{flag: flag}
+}
+
+// tlsTextFlags are the TLS flags whose value shows what was given, so that one
+// given its default value sets nothing. The value of the certificate and password
+// flags is what was read from a file or a source instead, which can be empty
+// although a path or a source was given, so any of them given sets TLS.
+var tlsTextFlags = []string{flagTLSEnable, "tls-name", "tls-protocols"}
+
+// checkTLSFlags returns an error when a TLS flag of the Aerospike connection is set
+// while TLS is disabled: the flag would be ignored and the connection would run in
+// plaintext although the user asked for TLS settings. A flag of tlsTextFlags given
+// its default value, such as the default protocols in any spelling, sets nothing,
+// as in a configuration file; a given --tls-enable is false here, its default.
+func checkTLSFlags(fs *pflag.FlagSet) error {
+	if tlsEnabled(fs) {
 		return nil
 	}
 
-	return flagTarget{flag: flag}
+	var name string
+
+	// Visit walks only the flags that were given, in lexical order.
+	fs.Visit(func(flag *pflag.Flag) {
+		if name != "" || !strings.HasPrefix(flag.Name, tlsFlagPrefix) {
+			return
+		}
+
+		if slices.Contains(tlsTextFlags, flag.Name) && flag.Value.String() == flag.DefValue {
+			return
+		}
+
+		name = flag.Name
+	})
+
+	if name != "" {
+		return fmt.Errorf("--%s requires --%s", name, flagTLSEnable)
+	}
+
+	return nil
 }
 
 // tlsEnabled reports whether the flag that enables TLS for the Aerospike

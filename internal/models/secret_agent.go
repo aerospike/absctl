@@ -52,7 +52,38 @@ func (s *SecretAgent) Validate() error {
 		return fmt.Errorf("unsupported connection type: %s", s.ConnectionType)
 	}
 
-	return nil
+	return s.ValidateTLS()
+}
+
+// ValidateTLS checks that the TLS settings of a configured agent come with a CA
+// file. The agent client uses TLS only when a CA file is set, so without one a TLS
+// name would be dropped and the connection, which carries every secret, would run
+// in plaintext. An agent without an address is not used, and one on a unix socket
+// is local and takes no TLS, so neither is checked. Call it before the agent is
+// first contacted.
+func (s *SecretAgent) ValidateTLS() error {
+	if s == nil || s.Address == "" || s.CaFile != "" ||
+		strings.EqualFold(s.ConnectionType, sa.ConnectionTypeUDS) {
+		return nil
+	}
+
+	// The setting is named as a flag and as a key of the secret-agent section of a
+	// configuration file, as the agent is configured either way.
+	var setting string
+
+	switch {
+	case s.CertFile != "":
+		setting = "cert-file"
+	case s.KeyFile != "":
+		setting = "key-file"
+	case s.TLSName != "":
+		setting = "tls-name"
+	default:
+		return nil
+	}
+
+	return fmt.Errorf("secret agent --sa-%s (secret-agent.%s) requires --sa-ca-file (secret-agent.ca-file)",
+		setting, setting)
 }
 
 // Config returns SecretAgentConfig for backup and restore operations.
