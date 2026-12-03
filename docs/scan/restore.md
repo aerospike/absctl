@@ -401,7 +401,7 @@ cluster:
     # Set the TLS protocol selection criteria. This format is the same
     # as Apache's SSLProtocol documented at
     # https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol
-    protocols: +TLSv1.2
+    protocols: +TLSv1.2 +TLSv1.3
     # The CA used when connecting to Aerospike.
     cafile: ""
     # A path containing CAs for connecting to Aerospike.

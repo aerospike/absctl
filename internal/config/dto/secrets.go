@@ -41,7 +41,7 @@ func loadSecrets(ctx context.Context, agent *SecretAgent, cluster *Cluster, doc 
 	}
 
 	root := reflect.ValueOf(doc)
-	tlsEnabled := cluster.TLS != nil && derefBool(cluster.TLS.Enable)
+	tlsEnabled := cluster.tlsEnabled()
 
 	return secrets.Resolve(ctx, sa.Config(),
 		func(field secrets.Field) secrets.Target {
