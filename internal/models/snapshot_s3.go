@@ -17,9 +17,12 @@ package models
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"unicode"
 )
+
+var _ slog.LogValuer = (*SnapshotS3)(nil)
 
 // maxSnapshotS3Throughput is the highest S3 throughput the server accepts, in Gbit/s.
 const maxSnapshotS3Throughput = 400
@@ -105,7 +108,8 @@ func ValidateServerS3(a *AwsS3) error {
 }
 
 // validateServerS3Endpoint checks the endpoint, when it is set: an http:// or https://
-// URL with a host, the scheme in lower case as the server matches it case-sensitively.
+// URL with a host and no user information, the scheme in lower case as the server
+// matches it case-sensitively.
 func validateServerS3Endpoint(endpoint string) error {
 	const name = "s3-endpoint-override"
 
@@ -144,6 +148,20 @@ func validateServerS3Endpoint(endpoint string) error {
 		return fmt.Errorf("%s has no host", name)
 	}
 
+	// User information in the endpoint is a credential the server would receive, so it
+	// is refused, and the error does not echo the endpoint. As in RedactEndpoint, the
+	// authority ends at the first '/', '?' or '#', so an '@' after one of them is not
+	// user information but part of the path, query or fragment. User information that
+	// holds one of these characters must be percent-encoded to be detected.
+	authority := host
+	if i := strings.IndexAny(host, "/?#"); i >= 0 {
+		authority = host[:i]
+	}
+
+	if strings.Contains(authority, "@") {
+		return fmt.Errorf("%s must not contain user information", name)
+	}
+
 	return nil
 }
 
@@ -173,4 +191,30 @@ func (s *SnapshotS3) ToAwsS3() *AwsS3 {
 		RetryReadMultiplier:  DefaultCloudRetryReadMultiplier,
 		RetryReadMaxAttempts: DefaultCloudRetryReadMaxAttempts,
 	}
+}
+
+// LogValue implements slog.LogValuer, so the configuration can be logged as a whole:
+// the secret access key is redacted and the endpoint loses its user information,
+// query and fragment (see RedactEndpoint).
+// The access key ID only names the key and is logged as is.
+// Log the configuration by pointer: a value does not have this method, so slog would
+// log it field by field, secrets included.
+func (s *SnapshotS3) LogValue() slog.Value {
+	if s == nil {
+		return slog.Value{}
+	}
+
+	return slog.GroupValue(
+		slog.String("bucket-name", s.BucketName),
+		slog.String("region", s.Region),
+		slog.String("profile", s.Profile),
+		slog.String("endpoint", RedactEndpoint(s.Endpoint)),
+		slog.String("access-key-id", s.AccessKeyID),
+		slog.String("secret-access-key", redactSecret(s.SecretAccessKey)),
+		slog.Int("retry-max-attempts", s.RetryMaxAttempts),
+		slog.Int("retry-max-backoff", s.RetryMaxBackoff),
+		slog.Int("max-conns-per-host", s.MaxConnsPerHost),
+		slog.Int("request-timeout", s.RequestTimeout),
+		slog.Int("throughput", s.Throughput),
+	)
 }

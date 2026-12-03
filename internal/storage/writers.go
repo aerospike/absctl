@@ -95,7 +95,7 @@ func newWriter(
 			slog.String("bucket", params.AwsS3.BucketName),
 			slog.String("storage-class", params.AwsS3.StorageClass),
 			slog.Int("chunk-size", params.AwsS3.ChunkSize),
-			slog.String("endpoint", logEndpoint(params.AwsS3.Endpoint)),
+			slog.String("endpoint", models.RedactEndpoint(params.AwsS3.Endpoint)),
 		)
 
 		return newS3Writer(ctx, params.AwsS3, opts)
@@ -103,7 +103,7 @@ func newWriter(
 		defer logger.Info("initialized GCP storage writer",
 			slog.String("bucket", params.GcpStorage.BucketName),
 			slog.Int("chunk-size", params.GcpStorage.ChunkSize),
-			slog.String("endpoint", logEndpoint(params.GcpStorage.Endpoint)),
+			slog.String("endpoint", models.RedactEndpoint(params.GcpStorage.Endpoint)),
 		)
 
 		return newGcpWriter(ctx, params.GcpStorage, opts)
@@ -112,7 +112,7 @@ func newWriter(
 			slog.String("container", params.AzureBlob.ContainerName),
 			slog.String("access-tier", params.AzureBlob.AccessTier),
 			slog.Int("block-size", params.AzureBlob.BlockSize),
-			slog.String("endpoint", logEndpoint(params.AzureBlob.Endpoint)),
+			slog.String("endpoint", models.RedactEndpoint(params.AzureBlob.Endpoint)),
 		)
 
 		return newAzureWriter(ctx, params.AzureBlob, opts)

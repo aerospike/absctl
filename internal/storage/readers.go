@@ -108,14 +108,14 @@ func NewReader(
 		defer logger.Info("initialized AWS storage reader",
 			slog.String("bucket", cfg.AwsS3.BucketName),
 			slog.String("access-tier", cfg.AwsS3.AccessTier),
-			slog.String("endpoint", logEndpoint(cfg.AwsS3.Endpoint)),
+			slog.String("endpoint", models.RedactEndpoint(cfg.AwsS3.Endpoint)),
 		)
 
 		return newS3Reader(ctx, cfg.AwsS3, opts)
 	case cfg.GcpStorage != nil && cfg.GcpStorage.BucketName != "":
 		defer logger.Info("initialized GCP storage reader",
 			slog.String("bucket", cfg.GcpStorage.BucketName),
-			slog.String("endpoint", logEndpoint(cfg.GcpStorage.Endpoint)),
+			slog.String("endpoint", models.RedactEndpoint(cfg.GcpStorage.Endpoint)),
 		)
 
 		return newGcpReader(ctx, cfg.GcpStorage, opts)
@@ -123,7 +123,7 @@ func NewReader(
 		defer logger.Info("initialized Azure storage reader",
 			slog.String("container", cfg.AzureBlob.ContainerName),
 			slog.String("access-tier", cfg.AzureBlob.AccessTier),
-			slog.String("endpoint", logEndpoint(cfg.AzureBlob.Endpoint)),
+			slog.String("endpoint", models.RedactEndpoint(cfg.AzureBlob.Endpoint)),
 		)
 
 		return newAzureReader(ctx, cfg.AzureBlob, opts)
