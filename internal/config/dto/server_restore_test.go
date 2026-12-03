@@ -207,14 +207,13 @@ func TestServerRestoreToModelsNil(t *testing.T) {
 	assert.Nil(t, restore.ToModelServerRestoreClearStorage())
 }
 
-func TestServerRestoreToModelsNullFallsBackToDefaults(t *testing.T) {
+// TestServerRestoreToModelsDefaults checks the model of the default "restore"
+// section. A key set to null in the YAML file keeps these defaults, see
+// FillDefaults and TestDecodeServiceConfig_NullKeysKeepDefaults.
+func TestServerRestoreToModelsDefaults(t *testing.T) {
 	t.Parallel()
 
-	restore := DefaultServerRestore()
-	restore.Restore.ParallelWriters = nil
-	restore.Restore.ParallelDownloadThreads = nil
-
-	start := restore.ToModelServerRestore()
+	start := DefaultServerRestore().ToModelServerRestore()
 	require.NotNil(t, start)
 	assert.Equal(t, models.DefaultServerRestoreParallelWriters, start.ParallelWriters)
 	assert.Equal(t, models.DefaultServerRestoreParallelDownloadThreads, start.ParallelDownloadThreads)

@@ -328,6 +328,8 @@ type nullDocDecoder struct {
 	name     string
 	decode   func(ctx context.Context, filename string) (any, error)
 	defaults func() (any, error)
+	// schema returns the default DTO of the YAML schema the decoder reads.
+	schema func() any
 }
 
 func nullDocDecoders() []nullDocDecoder {
@@ -340,6 +342,7 @@ func nullDocDecoders() []nullDocDecoder {
 			defaults: func() (any, error) {
 				return dtoToBackupServiceConfig(dto.DefaultBackup())
 			},
+			schema: func() any { return dto.DefaultBackup() },
 		},
 		{
 			name: sectionRestore,
@@ -349,6 +352,7 @@ func nullDocDecoders() []nullDocDecoder {
 			defaults: func() (any, error) {
 				return dtoToRestoreServiceConfig(dto.DefaultRestore())
 			},
+			schema: func() any { return dto.DefaultRestore() },
 		},
 	}
 
@@ -372,6 +376,7 @@ func nullDocDecoders() []nullDocDecoder {
 			defaults: func() (any, error) {
 				return dtoToServerBackupServiceConfig(dto.DefaultServerBackup(), c.command)
 			},
+			schema: func() any { return dto.DefaultServerBackup() },
 		})
 	}
 
@@ -395,6 +400,7 @@ func nullDocDecoders() []nullDocDecoder {
 			defaults: func() (any, error) {
 				return dtoToServerRestoreServiceConfig(dto.DefaultServerRestore(), c.command)
 			},
+			schema: func() any { return dto.DefaultServerRestore() },
 		})
 	}
 

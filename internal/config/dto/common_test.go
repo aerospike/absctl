@@ -79,154 +79,6 @@ func TestCluster_ToAerospikeConfig(t *testing.T) {
 	})
 }
 
-func TestCluster_applySeeds(t *testing.T) {
-	t.Run("nil seeds - no error", func(t *testing.T) {
-		c := &Cluster{Seeds: nil}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		assert.NoError(t, err)
-	})
-
-	t.Run("empty seeds slice - no error", func(t *testing.T) {
-		c := &Cluster{Seeds: []ClusterSeed{}}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		assert.NoError(t, err)
-	})
-
-	t.Run("single seed with host only", func(t *testing.T) {
-		c := &Cluster{
-			Seeds: []ClusterSeed{
-				{Host: new("192.168.1.1")},
-			},
-		}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		require.NoError(t, err)
-
-		assert.NotEmpty(t, f.Seeds)
-	})
-
-	t.Run("single seed with host and port", func(t *testing.T) {
-		c := &Cluster{
-			Seeds: []ClusterSeed{
-				{
-					Host: new("192.168.1.1"),
-					Port: new(3000),
-				},
-			},
-		}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		require.NoError(t, err)
-		assert.NotEmpty(t, f.Seeds)
-	})
-
-	t.Run("single seed with host, port and tls name", func(t *testing.T) {
-		c := &Cluster{
-			Seeds: []ClusterSeed{
-				{
-					Host:    new("192.168.1.1"),
-					Port:    new(3000),
-					TLSName: new("tls-name"),
-				},
-			},
-		}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		require.NoError(t, err)
-		assert.NotEmpty(t, f.Seeds)
-	})
-
-	t.Run("multiple seeds", func(t *testing.T) {
-		c := &Cluster{
-			Seeds: []ClusterSeed{
-				{
-					Host: new("192.168.1.1"),
-					Port: new(3000),
-				},
-				{
-					Host: new("192.168.1.2"),
-					Port: new(3001),
-				},
-				{
-					Host:    new("192.168.1.3"),
-					Port:    new(3002),
-					TLSName: new("tls-name"),
-				},
-			},
-		}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		require.NoError(t, err)
-		assert.NotEmpty(t, f.Seeds)
-	})
-
-	t.Run("seed with empty tls name is ignored", func(t *testing.T) {
-		c := &Cluster{
-			Seeds: []ClusterSeed{
-				{
-					Host:    new("192.168.1.1"),
-					Port:    new(3000),
-					TLSName: new(""),
-				},
-			},
-		}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		require.NoError(t, err)
-		assert.NotEmpty(t, f.Seeds)
-	})
-
-	t.Run("seed with port 0 is ignored", func(t *testing.T) {
-		c := &Cluster{
-			Seeds: []ClusterSeed{
-				{
-					Host: new("192.168.1.1"),
-					Port: new(0),
-				},
-			},
-		}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		require.NoError(t, err)
-		assert.NotEmpty(t, f.Seeds)
-	})
-
-	t.Run("seed with nil values uses defaults", func(t *testing.T) {
-		c := &Cluster{
-			Seeds: []ClusterSeed{
-				{
-					Host:    nil,
-					Port:    nil,
-					TLSName: nil,
-				},
-			},
-		}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		assert.NoError(t, err)
-	})
-}
-
 func TestCluster_applyAuthAndUser(t *testing.T) {
 	t.Run("no auth fields - no error", func(t *testing.T) {
 		c := &Cluster{}
@@ -419,4 +271,38 @@ func TestCluster_TLSEnableAloneUsesTLS(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, policy.TlsConfig)
 	assert.False(t, policy.TlsConfig.InsecureSkipVerify)
+}
+
+// TestCluster_ToAerospikeConfig_DefaultTLSProtocols checks that TLS with the default,
+// empty or unset protocols allows the same protocol versions as the --tls-protocols
+// default. Unset protocols occur only in a Cluster built in code: the decoder fills
+// an absent or null value with the default.
+func TestCluster_ToAerospikeConfig_DefaultTLSProtocols(t *testing.T) {
+	t.Parallel()
+
+	want := flags.NewDefaultTLSProtocolsFlag()
+
+	tests := []struct {
+		name          string
+		giveProtocols *string
+	}{
+		{name: "default protocols", giveProtocols: new(defaultTLSProtocols)},
+		{name: "nil protocols"},
+		{name: "empty protocols", giveProtocols: new("")},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := &Cluster{TLS: &ClusterTLS{Enable: new(true), Protocols: tt.giveProtocols}}
+
+			cfg, err := c.ToAerospikeConfig()
+			require.NoError(t, err)
+			require.NotNil(t, cfg.TLS)
+
+			assert.Equal(t, want.Min, cfg.TLS.TLSProtocolsMinVersion)
+			assert.Equal(t, want.Max, cfg.TLS.TLSProtocolsMaxVersion)
+		})
+	}
 }

@@ -55,15 +55,15 @@ func (a *App) ToModelApp() *models.App {
 // Cluster defines the configuration for connecting to an Aerospike cluster, including seeds, auth, and TLS settings
 // parsed from a YAML file.
 type Cluster struct {
-	Seeds              []ClusterSeed `yaml:"seeds"`
-	User               *string       `yaml:"user"`
-	Password           *string       `yaml:"password"` // #nosec G117
-	Auth               *string       `yaml:"auth"`
-	ClientTimeout      *int64        `yaml:"client-timeout"`
-	ClientIdleTimeout  *int64        `yaml:"client-idle-timeout"`
-	ClientLoginTimeout *int64        `yaml:"client-login-timeout"`
-	ServiceAlternate   *bool         `yaml:"services-alternate"`
-	TLS                *ClusterTLS   `yaml:"tls"`
+	Seeds              []*ClusterSeed `yaml:"seeds"`
+	User               *string        `yaml:"user"`
+	Password           *string        `yaml:"password"` // #nosec G117
+	Auth               *string        `yaml:"auth"`
+	ClientTimeout      *int64         `yaml:"client-timeout"`
+	ClientIdleTimeout  *int64         `yaml:"client-idle-timeout"`
+	ClientLoginTimeout *int64         `yaml:"client-login-timeout"`
+	ServiceAlternate   *bool          `yaml:"services-alternate"`
+	TLS                *ClusterTLS    `yaml:"tls"`
 }
 
 type ClusterSeed struct {
@@ -90,12 +90,15 @@ type ClusterTLS struct {
 	KeyFilePassword *string `yaml:"keyfile-password"`
 }
 
-func defaultClusterTLS() *ClusterTLS {
-	flag := flags.NewDefaultTLSProtocolsFlag()
+// defaultTLSProtocols is the --tls-protocols default, TLS 1.2 to 1.3, as text. It is
+// spelled out because flags.TLSProtocolsFlag.String drops the highest version of the
+// range (TOOLS-4712), so the text it returns would allow TLS 1.2 only.
+const defaultTLSProtocols = "+TLSv1.2 +TLSv1.3"
 
+func defaultClusterTLS() *ClusterTLS {
 	return &ClusterTLS{
 		Enable:          new(false),
-		Protocols:       new(flag.String()),
+		Protocols:       new(defaultTLSProtocols),
 		CaFile:          new(""),
 		CaPath:          new(""),
 		CertFile:        new(""),
@@ -106,7 +109,7 @@ func defaultClusterTLS() *ClusterTLS {
 
 func defaultCluster() Cluster {
 	return Cluster{
-		Seeds:              []ClusterSeed{*defaultClusterSeed()},
+		Seeds:              []*ClusterSeed{defaultClusterSeed()},
 		TLS:                defaultClusterTLS(),
 		User:               new(""),
 		Password:           new(""),
@@ -119,24 +122,27 @@ func defaultCluster() Cluster {
 }
 
 // ToAerospikeConfig converts the cluster section to the Aerospike connection
-// configuration. While TLS is disabled, the TLS settings are ignored: they are
-// neither parsed nor validated, and loadSecrets does not resolve their references.
+// configuration. It starts from the same defaults as the command line flags, so a
+// seed without a port uses the default port, and TLS with empty protocols uses the
+// default protocols.
+// While TLS is disabled, the TLS settings are ignored: they are neither parsed nor
+// validated, and loadSecrets does not resolve their references.
 func (c *Cluster) ToAerospikeConfig() (*client.AerospikeConfig, error) {
 	if c == nil {
 		return nil, fmt.Errorf("cluster cannot be nil")
 	}
 
-	var f flags.AerospikeFlags
+	f := flags.NewDefaultAerospikeFlags()
 
-	if err := c.applySeeds(&f); err != nil {
+	if err := c.applySeeds(f); err != nil {
 		return nil, err
 	}
 
-	if err := c.applyAuthAndUser(&f); err != nil {
+	if err := c.applyAuthAndUser(f); err != nil {
 		return nil, err
 	}
 
-	if err := c.applyTLS(&f); err != nil {
+	if err := c.applyTLS(f); err != nil {
 		return nil, err
 	}
 
@@ -145,35 +151,39 @@ func (c *Cluster) ToAerospikeConfig() (*client.AerospikeConfig, error) {
 	return f.NewAerospikeConfig(), nil
 }
 
+// tlsEnabled reports whether the cluster section enables TLS. While it does not, the
+// TLS settings are ignored.
+func (c *Cluster) tlsEnabled() bool {
+	return c.TLS != nil && derefBool(c.TLS.Enable)
+}
+
+// applySeeds sets the seeds of f from the cluster section. Nil seeds keep the default
+// seed of f; the decoder fills an absent or null cluster.seeds with the default seed,
+// see FillDefaults. An empty list is rejected, so that a templated file rendered from
+// an empty list fails instead of connecting to the default seed. See seedString for
+// the rules of one seed.
 func (c *Cluster) applySeeds(f *flags.AerospikeFlags) error {
 	if c.Seeds == nil {
 		return nil
 	}
 
+	if len(c.Seeds) == 0 {
+		return fmt.Errorf("cluster.seeds must contain at least one seed")
+	}
+
+	tlsEnabled := c.tlsEnabled()
 	hosts := make([]string, 0, len(c.Seeds))
 
-	for i := range c.Seeds {
-		seed := c.Seeds[i]
-
-		hostStr := derefString(seed.Host)
-
-		if seed.TLSName != nil && *seed.TLSName != "" {
-			hostStr = fmt.Sprintf("%s:%s", hostStr, derefString(seed.TLSName))
-		}
-
-		if seed.Port != nil && *seed.Port != 0 {
-			hostStr = fmt.Sprintf("%s:%d", hostStr, *seed.Port)
+	for i, seed := range c.Seeds {
+		hostStr, err := seedString(seed, i+1, tlsEnabled, f.DefaultPort)
+		if err != nil {
+			return err
 		}
 
 		hosts = append(hosts, hostStr)
 	}
 
-	hostPorts := strings.Join(hosts, ",")
-	if hostPorts == "" {
-		return nil
-	}
-
-	if err := f.Seeds.Set(hostPorts); err != nil {
+	if err := f.Seeds.Set(strings.Join(hosts, ",")); err != nil {
 		return fmt.Errorf("failed to set seeds: %w", err)
 	}
 

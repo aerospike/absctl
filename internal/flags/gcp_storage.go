@@ -42,9 +42,12 @@ type GcpStorage struct {
 }
 
 func NewGcpStorage(operation Operation) *GcpStorage {
-	return &GcpStorage{
+	f := &GcpStorage{
 		operation: operation,
 	}
+	f.StorageCommon = newStorageCommon(operation)
+
+	return f
 }
 
 func (f *GcpStorage) NewFlagSet() *pflag.FlagSet {
