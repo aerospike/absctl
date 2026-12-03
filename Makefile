@@ -237,6 +237,17 @@ docs-generate:
 	@echo "Building documentation..."
 	$(GO) run docs/docgen/main.go
 
+# Fails if the committed docs differ from what docs-generate produces.
+.PHONY: docs-check
+docs-check: docs-generate
+	@UNTRACKED=$$(git ls-files --others --exclude-standard -- docs/scan docs/server); \
+	if [ -n "$$UNTRACKED" ]; then \
+		echo "Untracked generated docs, add them to git:"; echo "$$UNTRACKED"; \
+		exit 1; \
+	fi
+	@git diff --exit-code -- docs/scan docs/server \
+		|| (echo "Generated docs are out of date. Run 'make docs-generate' and commit the result." && exit 1)
+
 .PHONY: api-generate
 api-generate:
 	@echo "Building ABS api client..."
