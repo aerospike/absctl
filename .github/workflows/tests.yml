@@ -87,6 +87,14 @@ jobs:
         run: |
           make coverage
 
+      # Builds with the Makefile's GOFIPS140 and checks that it is the certified Go Cryptographic
+      # Module version and that FIPS 140-3 mode is off by default; then checks that
+      # .goreleaser.yaml pins the same version.
+      - name: Check the pinned Go Cryptographic Module version
+        run: |
+          make test-fips
+          make check-fips-pins
+
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
         with:

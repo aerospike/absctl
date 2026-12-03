@@ -4,8 +4,11 @@ name: Docker image checks
 # accounts whose shadow field is `*` (including root). Fixed in openssh 10.6p2.
 # The image is only affected if it ships sshd, so fail if openssh/sshd appear.
 #
+# Both images are checked: Alpine (Dockerfile) and UBI (Dockerfile.ubi). They copy a prebuilt
+# binary from dist/, so build it first.
+#
 # Manual check:
-#   docker build -t absctl:test .
+#   make build OS=linux ARCH=amd64 && docker build -t absctl:test .
 #   docker run --rm --user root --entrypoint sh absctl:test -c \
 #     'apk info 2>/dev/null | grep -i openssh || echo none; command -v sshd || ls /usr/sbin/sshd 2>/dev/null || echo none; grep -E "^(root|abtuser):" /etc/shadow'
 #   Expected: `none` / `none`. A `*` or `!` in shadow is harmless without sshd.
@@ -16,6 +19,7 @@ on:
       - dev
     paths:
       - Dockerfile
+      - Dockerfile.ubi
       - go.mod
       - go.sum
       - Makefile
@@ -24,6 +28,7 @@ on:
   pull_request:
     paths:
       - Dockerfile
+      - Dockerfile.ubi
       - go.mod
       - go.sum
       - Makefile
@@ -35,6 +40,11 @@ permissions:
 
 jobs:
   image-checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        dockerfile: [Dockerfile, Dockerfile.ubi]
+    name: image-checks (${{ matrix.dockerfile }})
     runs-on: ubuntu-latest
     steps:
       - name: Harden the runner (Audit all outbound calls)
@@ -45,13 +55,23 @@ jobs:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      - name: Build binary
+        run: make build OS=linux ARCH=amd64
+
       - name: Build image
-        run: docker build -t absctl:ci .
+        run: docker build -t absctl:ci -f "${{ matrix.dockerfile }}" .
 
       - name: Check image for openssh/sshd and binary ownership
         run: |
           docker run --rm --user root --entrypoint sh absctl:ci -c '
             if apk info 2>/dev/null | grep -qi openssh; then echo "::error::openssh package in image"; exit 1; fi
+            if rpm -qa 2>/dev/null | grep -qi openssh; then echo "::error::openssh package in image"; exit 1; fi
             if command -v sshd >/dev/null 2>&1 || [ -e /usr/sbin/sshd ]; then echo "::error::sshd binary in image"; exit 1; fi
             owner="$(stat -c %u:%g /usr/bin/absctl)"
             if [ "$owner" != "0:0" ]; then echo "::error::/usr/bin/absctl owned by $owner, expected 0:0 (root)"; exit 1; fi

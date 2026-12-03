@@ -1,6 +1,5 @@
 #!/bin/bash -e
 WORKSPACE="$(git rev-parse --show-toplevel)"
-REGISTRY="docker.io"
 REPO="aerospike/absctl"
 TAG_LATEST=false
 TAG=""
@@ -40,7 +39,9 @@ while [[ $# -gt 0 ]]; do
 		shift
 		;;
 	--registry)
-		REGISTRY="$2"
+		# Kept so existing callers do not fail: the base images name their registries in the
+		# Dockerfiles, so the value is no longer used.
+		echo "Warning: --registry is ignored; the Dockerfiles name the base image registries" >&2
 		shift
 		shift
 		;;
@@ -64,7 +65,7 @@ while [[ $# -gt 0 ]]; do
 		shift
 		shift
 		;;
-	-* | --*)
+	-*)
 		echo "Unknown option $1"
 		exit 1
 		;;
@@ -84,10 +85,14 @@ set -- "${POSITIONAL_ARGS[@]}"
 
 docker login aerospike.jfrog.io -u "$DOCKER_USERNAME" -p "$DOCKER_PASSWORD"
 
-GO_VERSION="$( curl -s 'https://go.dev/dl/?mode=json&include=all' | \
-jq -r --arg ver "go$(go mod edit -json | \
-jq -r '.Go' | cut -d. -f1-2)" '.[] | select(.version | startswith($ver)) | .version' | \
-sort -V | tail -n1 | cut -c3- | tr -d '\n')"
+# The images copy prebuilt binaries from dist/ (see Dockerfile), so build them first for every
+# requested platform. PLATFORMS may be comma- or space-separated.
+# VERSION is passed only when set: an empty value would override the Makefile's git-based default.
+MAKE_ARGS=(ARCHS="${PLATFORMS//,/ }" BUILD_MODE="$BUILD_MODE")
+if [[ -n "$VERSION" ]]; then
+	MAKE_ARGS+=(VERSION="$VERSION")
+fi
+make -C "$WORKSPACE" buildx "${MAKE_ARGS[@]}"
 
 PLATFORMS="$PLATFORMS" \
 	TAG="$TAG" \
@@ -95,14 +100,10 @@ PLATFORMS="$PLATFORMS" \
 	CACHE_TO="$CACHE_TO" \
 	CACHE_FROM="$CACHE_FROM" \
 	OUTPUT="$OUTPUT" \
-	REGISTRY="$REGISTRY" \
-	GOPROXY="$GOPROXY" \
 	LATEST="$TAG_LATEST" \
-	BUILD_MODE="$BUILD_MODE" \
 	GIT_BRANCH="$(git rev-parse --abbrev-ref HEAD)" \
 	GIT_COMMIT_SHA="$(git rev-parse HEAD)" \
 	VERSION="$VERSION" \
-	GO_VERSION="$GO_VERSION" \
 	ISO8601="$(LC_TIME=en_US.UTF-8 date "+%Y-%m-%dT%H:%M:%S%z")" \
 	CONTEXT="$WORKSPACE" \
 	docker buildx bake \

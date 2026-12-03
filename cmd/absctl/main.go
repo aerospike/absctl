@@ -12,6 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// Release builds link the CMVP-certified Go Cryptographic Module (GOFIPS140 in the Makefile and
+// .goreleaser.yaml), and GOFIPS140 alone would make FIPS 140-3 mode the default. Keep it off:
+// FIPS mode is enabled only at startup on FIPS hosts, with GODEBUG=fips140=on, which overrides
+// this default.
+//go:debug fips140=off
+
 package main
 
 import (

@@ -1,0 +1,45 @@
+# syntax=docker/dockerfile:1.12.0
+
+# UBI variant of the absctl image (published with the `-ubi` tag suffix): the image documented
+# for FIPS 140-3 mode. It ships the same binary as the Alpine image (Dockerfile); FIPS mode is
+# not baked in, absctl enables it at runtime on FIPS hosts.
+#
+# The image does not build absctl: it copies the binary that `make buildx` (or the release
+# pipeline) already built into dist/. Build the binary first, or use `make docker-build`.
+
+# UBI 10, the same major version as the Aerospike Server federal (FIPS) image. Pinned to an exact
+# build by tag and digest; Dependabot proposes updates.
+FROM registry.access.redhat.com/ubi10/ubi-minimal:10.3-1796161733@sha256:aebb7daff686a9f738ef94f0727a933de3280ecece334b0c235bbeffe8824332
+
+ARG TARGETOS
+ARG TARGETARCH
+
+# Pick up package fixes published since the base image was built. shadow-utils provides
+# groupadd/useradd, which ubi-minimal does not ship; it is removed once the user exists, since
+# nothing needs it at runtime.
+RUN microdnf update -y && \
+    microdnf install -y --setopt=install_weak_deps=0 shadow-utils && \
+    groupadd -g 65532 -r abtgroup && \
+    useradd -r -u 65532 -g abtgroup -d /home/abtuser -m -s /sbin/nologin abtuser && \
+    microdnf remove -y shadow-utils && \
+    microdnf clean all
+
+# Owned by root so the runtime user cannot replace its own binary.
+COPY --chown=0:0 --chmod=0755 \
+    dist/absctl_${TARGETOS}_${TARGETARCH} \
+    /usr/bin/absctl
+
+# Run absctl by default. A leading "absctl" argument is dropped so the documented
+# `docker run <image> absctl backup ...` form keeps working.
+COPY --chmod=0755 <<-'EOF' /usr/local/bin/docker-entrypoint.sh
+	#!/bin/sh
+	case "$1" in
+	    absctl|/usr/bin/absctl) shift ;;
+	esac
+	exec /usr/bin/absctl "$@"
+EOF
+
+USER abtuser
+
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+CMD ["--help"]

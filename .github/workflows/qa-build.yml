@@ -4,15 +4,15 @@ name: QA Build (DEB/RPM + Docker)
 # DEV repositories only:
 #   - DEB packages -> database-deb-dev-local
 #   - RPM packages -> database-rpm-dev-local
-#   - Docker image -> database-docker-dev-local
+#   - Docker images (Alpine and UBI) -> database-docker-dev-local
 #
 # Nothing is released: no release bundle is created or promoted, no GitHub Release is published,
 # and no moving image tag (latest, <major>) is pushed. To build a branch, run this workflow from the
 # Actions tab and select the branch in "Use workflow from".
 #
 # Version format (same scheme as aerospike-secret-agent): <last-tag-without-v>-<branch-slug>.<short-sha>,
-# e.g. 1.2.0-featurex.abc1234. The image is tagged <version>_<timestamp> (immutable) and with the
-# branch name.
+# e.g. 1.2.0-featurex.abc1234. The Alpine image is tagged <version>_<timestamp> (immutable) and
+# with the branch name; the UBI image gets the same tags with a "-ubi" suffix.
 
 on:
   workflow_dispatch:
@@ -30,6 +30,7 @@ jobs:
       artifact_version: ${{ steps.metadata.outputs.ARTIFACT_VERSION }}
       go_version: ${{ steps.metadata.outputs.GO_VERSION }}
       image_tags: ${{ steps.metadata.outputs.IMAGE_TAGS }}
+      ubi_image_tags: ${{ steps.metadata.outputs.UBI_IMAGE_TAGS }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -60,25 +61,9 @@ jobs:
             exit 1
           fi
 
-          # The same Go version is used for the packages and as the Docker golang base image, so
-          # pick the newest patch that is already published on Docker Hub (go.dev lists new
-          # patches before the golang image is available).
-          GO_VERSION=""
-          while IFS= read -r candidate; do
-            candidate_version="${candidate#go}"
-            status="$(curl -s -o /dev/null -w '%{http_code}' \
-              "https://hub.docker.com/v2/repositories/library/golang/tags/${candidate_version}")"
-            if [[ "${status}" == "200" ]]; then
-              GO_VERSION="${candidate_version}"
-              break
-            fi
-            echo "golang:${candidate_version} is not published on Docker Hub yet (HTTP ${status}), trying an older patch..."
-          done <<< "${GO_CANDIDATES}"
-
-          if [[ -z "${GO_VERSION}" ]]; then
-            echo "::error::Failed to resolve a Go version with a published Docker Hub image"
-            exit 1
-          fi
+          # Newest patch of the go.mod minor version, for the packages and the Docker binaries.
+          GO_VERSION="$(head -n1 <<< "${GO_CANDIDATES}")"
+          GO_VERSION="${GO_VERSION#go}"
 
           LAST_TAG="$(git describe --tags --abbrev=0 2>/dev/null || echo 0.0.0)"
           SHORT_SHA="$(git rev-parse --short HEAD)"
@@ -100,14 +85,18 @@ jobs:
             echo "::error::branch '${REF_NAME}' does not map to a usable image tag ('${IMAGE_TAGS}')"
             exit 1
           fi
+          # The UBI image tag adds "-ubi"; shorten the branch part so it stays within 128 chars.
+          UBI_IMAGE_TAGS="${IMAGE_TAGS:0:124}-ubi"
 
           echo "Resolved GO_VERSION=${GO_VERSION}"
           echo "Resolved ARTIFACT_VERSION=${ARTIFACT_VERSION}"
           echo "Resolved IMAGE_TAGS=${IMAGE_TAGS}"
+          echo "Resolved UBI_IMAGE_TAGS=${UBI_IMAGE_TAGS}"
           {
             echo "GO_VERSION=${GO_VERSION}"
             echo "ARTIFACT_VERSION=${ARTIFACT_VERSION}"
             echo "IMAGE_TAGS=${IMAGE_TAGS}"
+            echo "UBI_IMAGE_TAGS=${UBI_IMAGE_TAGS}"
           } >> "$GITHUB_OUTPUT"
 
           {
@@ -117,7 +106,7 @@ jobs:
             echo "| Branch | \`${REF_NAME}\` |"
             echo "| Commit | \`${SHORT_SHA}\` |"
             echo "| Package version | \`${ARTIFACT_VERSION}\` |"
-            echo "| Image tags | \`${ARTIFACT_VERSION}_<timestamp>\`, \`${IMAGE_TAGS}\` |"
+            echo "| Image tags | \`${ARTIFACT_VERSION}_<timestamp>\`, \`${IMAGE_TAGS}\` (UBI: \`${UBI_IMAGE_TAGS}\`) |"
             echo "| Go version | \`${GO_VERSION}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -165,6 +154,8 @@ jobs:
 
         echo "Building packages..."
         make packages BUILD_MODE=release VERSION="${VERSION}"
+        scripts/check-fips-build.sh "$(make -s print-gofips140)" \
+          dist/absctl_linux_amd64 dist/absctl_linux_arm64
 
         # Publish deb/rpm packages only: drop binaries and other build leftovers from dist/
         # so nothing is uploaded to database-generic-dev-local.
@@ -205,11 +196,55 @@ jobs:
       gpg-key-pass: ${{ secrets.GPG_PASS }}
 
   # ---------------------------------------------------------------------------
-  # Docker image: build, attest and push to database-docker-dev-local
+  # Docker images: build, attest and push to database-docker-dev-local
   # ---------------------------------------------------------------------------
 
-  build-docker-image:
+  # The Alpine and UBI images must ship the same binary, so it is built once here and placed
+  # into both build contexts (gh-context-artifacts-json); the Dockerfiles only copy it.
+  build-docker-binaries:
     needs: prepare
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      # Same Go version as the packages.
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ needs.prepare.outputs.go_version }}
+          cache: false
+
+      - name: Build Linux binaries
+        env:
+          VERSION: ${{ needs.prepare.outputs.artifact_version }}
+        run: |
+          set -euxo pipefail
+          make buildx BUILD_MODE=release VERSION="$VERSION"
+          scripts/check-fips-build.sh "$(make -s print-gofips140)" \
+            dist/absctl_linux_amd64 dist/absctl_linux_arm64
+
+      - name: Upload Linux binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docker-linux-binaries
+          path: |
+            dist/absctl_linux_amd64
+            dist/absctl_linux_arm64
+          if-no-files-found: error
+          retention-days: 1
+
+  build-docker-image:
+    needs: [prepare, build-docker-binaries]
     # The nested jobs of reusable_docker-build-deploy.yaml request packages: write and
     # attestations: write, so they must be granted here as well.
     permissions:
@@ -229,14 +264,46 @@ jobs:
       versions-override: ${{ needs.prepare.outputs.image_tags }}
       context: .
       file: Dockerfile
+      # dist/ is not in the checkout, so it can be the destination the Dockerfile copies from.
+      gh-context-artifacts-json: '[{"name":"docker-linux-binaries","dest":"dist"}]'
       oidc-audience: ${{ vars.JF_OIDC_AUDIENCE }}
       oidc-provider-name: ${{ vars.JF_OIDC_PROVIDER }}
-      build-args-json: >-
-        {"GO_VERSION":"${{ needs.prepare.outputs.go_version }}","REGISTRY":"docker.io","BUILD_MODE":"release","VERSION":"${{ needs.prepare.outputs.artifact_version }}"}
       labels-json: >-
         {"org.opencontainers.image.title":"Aerospike Backup CLI",
         "org.opencontainers.image.description":"Command-line tool for backing up and restoring Aerospike data",
         "org.opencontainers.image.documentation":"https://github.com/aerospike/absctl?tab=readme-ov-file#absctl",
         "org.opencontainers.image.base.name":"docker.io/alpine:3.24",
+        "org.opencontainers.image.vendor":"Aerospike",
+        "org.opencontainers.image.licenses":"Apache-2.0"}
+
+  # Same binary on a UBI base: the image documented for FIPS 140-3 mode.
+  build-docker-image-ubi:
+    needs: [prepare, build-docker-binaries]
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+      attestations: write
+    uses: aerospike/shared-workflows/.github/workflows/reusable_docker-build-deploy.yaml@308f37e0cd5c7a6386a99ea7afc379d5a4ea9256 # v5.1.0
+    with:
+      jf-project: ${{ vars.JF_PROJECT }}
+      jf-build-name: absctl-qa-container-ubi
+      image-name: absctl
+      app-name: Aerospike Backup CLI
+      # The "-ubi" suffix keeps the immutable tag and cache apart from the Alpine image; the
+      # version label below is overridden so it still reports the absctl version.
+      app-version: ${{ needs.prepare.outputs.artifact_version }}-ubi
+      versions-override: ${{ needs.prepare.outputs.ubi_image_tags }}
+      context: .
+      file: Dockerfile.ubi
+      gh-context-artifacts-json: '[{"name":"docker-linux-binaries","dest":"dist"}]'
+      oidc-audience: ${{ vars.JF_OIDC_AUDIENCE }}
+      oidc-provider-name: ${{ vars.JF_OIDC_PROVIDER }}
+      labels-json: >-
+        {"org.opencontainers.image.title":"Aerospike Backup CLI",
+        "org.opencontainers.image.description":"Command-line tool for backing up and restoring Aerospike data",
+        "org.opencontainers.image.documentation":"https://github.com/aerospike/absctl?tab=readme-ov-file#absctl",
+        "org.opencontainers.image.base.name":"registry.access.redhat.com/ubi10/ubi-minimal:10.3-1796161733",
+        "org.opencontainers.image.version":"${{ needs.prepare.outputs.artifact_version }}",
         "org.opencontainers.image.vendor":"Aerospike",
         "org.opencontainers.image.licenses":"Apache-2.0"}

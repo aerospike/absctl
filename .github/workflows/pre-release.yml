@@ -59,6 +59,21 @@ jobs:
         env:
           GPG_FINGERPRINT: ${{ steps.import-gpg.outputs.fingerprint }}
 
+      # .goreleaser.yaml pins GOFIPS140 on its own; fail if it drifts from the Makefile, which
+      # builds every other artifact.
+      - name: Check binaries link the pinned Go Cryptographic Module
+        run: |
+          set -euo pipefail
+          mapfile -t bins < <(find dist -type f \( -name absctl -o -name absctl.exe \) | sort)
+          if [ "${#bins[@]}" -eq 0 ]; then
+            echo "::error::GoReleaser produced no absctl binaries under dist/"
+            exit 1
+          fi
+          scripts/check-fips-build.sh "$(make -s print-gofips140)" "${bins[@]}"
+
+      - name: Check the toolchain reports the pinned module version
+        run: make test-fips
+
   # ---------------------------------------------------------------------------
   # Resolve version/build-id metadata shared by every downstream job.
   # ---------------------------------------------------------------------------
@@ -67,9 +82,9 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       package_version: ${{ steps.metadata.outputs.PACKAGE_VERSION }}
-      go_version: ${{ steps.metadata.outputs.GO_VERSION }}
       packages_build_id: ${{ steps.metadata.outputs.PACKAGES_BUILD_ID }}
       docker_versions_override: ${{ steps.docker-tags.outputs.VERSIONS_OVERRIDE }}
+      docker_ubi_versions_override: ${{ steps.docker-ubi-tags.outputs.VERSIONS_OVERRIDE }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -82,12 +97,6 @@ jobs:
           fetch-depth: 1
           ref: ${{ github.ref }}
 
-      - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: 'go.mod'
-          cache: false
-
       - name: Get Metadata
         id: metadata
         run: |
@@ -99,48 +108,14 @@ jobs:
             exit 1
           fi
 
-          echo "Resolving Go toolchain version for Docker build-args..."
-          GO_MINOR="go$(go mod edit -json | jq -r '.Go' | cut -d. -f1-2)"
-          GO_CANDIDATES="$(curl -s 'https://go.dev/dl/?mode=json&include=all' | \
-            jq -r --arg ver "$GO_MINOR" '.[] | select(.version | startswith($ver)) | .version' | \
-            sort -rV)"
-          if [ -z "$GO_CANDIDATES" ]; then
-            echo "Failed to resolve any Go version candidates for $GO_MINOR." >&2
-            exit 1
-          fi
-
-          # go.dev lists a new patch release before the official `golang` Docker image is
-          # published for it (real-world lag of hours to days), so the newest go.dev version
-          # doesn't always have a matching docker.io/library/golang tag yet. Walk candidates
-          # newest-first and use the first one that's actually published, instead of trusting
-          # go.dev's list blindly (which previously caused `golang:X.Y.Z: not found` build failures).
-          GO_VERSION=""
-          while IFS= read -r candidate; do
-            candidate_version="${candidate#go}"
-            status="$(curl -s -o /dev/null -w '%{http_code}' \
-              "https://hub.docker.com/v2/repositories/library/golang/tags/${candidate_version}")"
-            if [ "$status" = "200" ]; then
-              GO_VERSION="$candidate_version"
-              break
-            fi
-            echo "  golang:${candidate_version} not published on Docker Hub yet (HTTP $status), trying older patch..."
-          done <<< "$GO_CANDIDATES"
-
-          if [ -z "$GO_VERSION" ]; then
-            echo "Failed to resolve a Go version with a published Docker Hub image." >&2
-            exit 1
-          fi
-
           BUILD_ID_BASE="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
           echo "Resolved metadata:"
           echo "  PACKAGE_VERSION: $PACKAGE_VERSION"
-          echo "  GO_VERSION: $GO_VERSION"
           echo "  BUILD_ID_BASE: $BUILD_ID_BASE"
 
           {
             echo "PACKAGE_VERSION=$PACKAGE_VERSION"
-            echo "GO_VERSION=$GO_VERSION"
             echo "PACKAGES_BUILD_ID=${BUILD_ID_BASE}-packages"
           } >> "$GITHUB_OUTPUT"
 
@@ -149,7 +124,6 @@ jobs:
             echo "| Field | Value |"
             echo "| --- | --- |"
             echo "| Package version | \`$PACKAGE_VERSION\` |"
-            echo "| Go toolchain version | \`$GO_VERSION\` |"
             echo "| Packages build ID | \`${BUILD_ID_BASE}-packages\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -264,6 +238,18 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The UBI image gets the same tags as the Alpine one, each with a "-ubi" suffix
+      # (1.4.0 -> 1.4.0-ubi, 1 -> 1-ubi).
+      - name: Resolve UBI image tags
+        id: docker-ubi-tags
+        env:
+          VERSIONS_OVERRIDE: ${{ steps.docker-tags.outputs.VERSIONS_OVERRIDE }}
+        run: |
+          set -euo pipefail
+          ubi="$(sed -E 's/([^,]+)/\1-ubi/g' <<< "$VERSIONS_OVERRIDE")"
+          echo "UBI image tags (besides the immutable tag): ${ubi}"
+          echo "VERSIONS_OVERRIDE=${ubi}" >> "$GITHUB_OUTPUT"
+
   # ---------------------------------------------------------------------------
   # Clear the DEV bundle so a re-run cannot quietly overwrite a released version
   # ---------------------------------------------------------------------------
@@ -353,6 +339,8 @@ jobs:
         grep " ${NFPM_DEB}\$" checksums.txt | sha256sum -c -
         sudo apt-get install -y "./${NFPM_DEB}"
         make packages BUILD_MODE=release
+        scripts/check-fips-build.sh "$(make -s print-gofips140)" \
+          dist/absctl_linux_amd64 dist/absctl_linux_arm64
 
         # shared-workflows classifies a .deb into a distro pool (jammy/noble/bookworm/...)
         # by pattern-matching a token like "ubuntu22.04"/"debian12" in the FILENAME itself
@@ -454,6 +442,7 @@ jobs:
         run: |
           set -euxo pipefail
           make macos-pkg VERSION="$VERSION" MAC_ARCH="$MAC_ARCH"
+          scripts/check-fips-build.sh "$(make -s print-gofips140)" "dist/absctl_darwin_${MAC_ARCH}"
 
           # Publish the installer and nothing else: `make macos-pkg` also leaves the bare
           # dist/absctl_darwin_<arch> binary behind, and anything sitting in the uploaded
@@ -852,11 +841,57 @@ jobs:
       gh-artifact-name: packages-signed
 
   # ---------------------------------------------------------------------------
-  # Docker image: build, attest, and push to JFrog in one call
+  # Docker images: build, attest, and push to JFrog in one call per image
   # ---------------------------------------------------------------------------
 
+  # The Alpine and UBI images must ship the same binary, so it is built once here and placed
+  # into both build contexts (gh-context-artifacts-json); the Dockerfiles only copy it.
+  build-docker-binaries:
+    needs: [prepare]
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      # check-latest: build with the newest Go patch of the go.mod version rather than whatever
+      # patch the runner's tool cache holds.
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: 'go.mod'
+          check-latest: true
+          cache: false
+
+      - name: Build Linux binaries
+        env:
+          VERSION: ${{ needs.prepare.outputs.package_version }}
+        run: |
+          set -euxo pipefail
+          make buildx BUILD_MODE=release VERSION="$VERSION"
+          scripts/check-fips-build.sh "$(make -s print-gofips140)" \
+            dist/absctl_linux_amd64 dist/absctl_linux_arm64
+
+      - name: Upload Linux binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docker-linux-binaries
+          path: |
+            dist/absctl_linux_amd64
+            dist/absctl_linux_arm64
+          if-no-files-found: error
+          retention-days: 1
+
   build-docker-image:
-    needs: [prepare, delete-existing-bundle]
+    needs: [prepare, delete-existing-bundle, build-docker-binaries]
     # reusable_docker-build-deploy.yaml declares no top-level permissions, but its nested
     # `build` and `merge` jobs request packages: write (build+merge) and attestations: write
     # (merge, for SLSA provenance) at job scope. GitHub validates these nested requests too.
@@ -878,8 +913,9 @@ jobs:
       versions-override: ${{ needs.prepare.outputs.docker_versions_override }}
       context: .
       file: Dockerfile
-      build-args-json: >-
-        {"GO_VERSION":"${{ needs.prepare.outputs.go_version }}","REGISTRY":"docker.io","BUILD_MODE":"release","VERSION":"${{ needs.prepare.outputs.package_version }}"}
+      # The artifact holds absctl_linux_<arch>; dist/ is not in the checkout, so it can be the
+      # destination the Dockerfile copies from.
+      gh-context-artifacts-json: '[{"name":"docker-linux-binaries","dest":"dist"}]'
       labels-json: >-
         {"org.opencontainers.image.title":"Aerospike Backup CLI",
         "org.opencontainers.image.description":"Command-line tool for backing up and restoring Aerospike data",
@@ -888,12 +924,47 @@ jobs:
         "org.opencontainers.image.vendor":"Aerospike",
         "org.opencontainers.image.licenses":"Apache-2.0"}
 
+  # Same binary on a UBI base, tagged <version>-ubi: the image documented for FIPS 140-3 mode.
+  # Its own jf-build-name and app-version keep its build-info, cache and digests apart from the
+  # Alpine image.
+  build-docker-image-ubi:
+    needs: [prepare, delete-existing-bundle, build-docker-binaries]
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+      attestations: write
+    uses: aerospike/shared-workflows/.github/workflows/reusable_docker-build-deploy.yaml@308f37e0cd5c7a6386a99ea7afc379d5a4ea9256 # v5.1.0
+    with:
+      jf-project: ${{ vars.JF_PROJECT }}
+      repo-scope: -container-dev-local
+      jf-build-name: absctl-container-ubi
+      image-name: absctl
+      app-name: Aerospike Backup CLI
+      # The "-ubi" suffix keeps the immutable tag and cache apart from the Alpine image; the
+      # version label below is overridden so it still reports the absctl version.
+      app-version: ${{ needs.prepare.outputs.package_version }}-ubi
+      versions-override: ${{ needs.prepare.outputs.docker_ubi_versions_override }}
+      context: .
+      file: Dockerfile.ubi
+      gh-context-artifacts-json: '[{"name":"docker-linux-binaries","dest":"dist"}]'
+      labels-json: >-
+        {"org.opencontainers.image.title":"Aerospike Backup CLI",
+        "org.opencontainers.image.description":"Command-line tool for backing up and restoring Aerospike data",
+        "org.opencontainers.image.documentation":"https://github.com/aerospike/absctl?tab=readme-ov-file#absctl",
+        "org.opencontainers.image.base.name":"registry.access.redhat.com/ubi10/ubi-minimal:10.3-1796161733",
+        "org.opencontainers.image.version":"${{ needs.prepare.outputs.package_version }}",
+        "org.opencontainers.image.vendor":"Aerospike",
+        "org.opencontainers.image.licenses":"Apache-2.0"}
+
   # ---------------------------------------------------------------------------
   # Unified release bundle
   # ---------------------------------------------------------------------------
 
   create-release-bundle:
-    needs: [prepare, deploy-packages, build-docker-image]
+    # go-releaser is here only as a gate: it checks the GoReleaser build and the pinned
+    # Go Cryptographic Module version, and the release must not proceed if that fails.
+    needs: [go-releaser, prepare, deploy-packages, build-docker-image, build-docker-image-ubi]
     permissions:
       contents: read
       id-token: write
@@ -908,9 +979,9 @@ jobs:
       # NOTE: each build-name here must reference the JFrog build-info's actual build NUMBER,
       # not the app version. packages publishes build-info under jf-build-id (packages_build_id,
       # e.g. "<run>-<attempt>-packages"), matching what build-packages/deploy-packages were given
-      # as jf-build-id. The container build's build-NUMBER is github.run_number (the
+      # as jf-build-id. The container builds' build-NUMBER is github.run_number (the
       # setup-jfrog-cli default), since reusable_docker-build-deploy.yaml has no jf-build-id input.
-      jf-build-names: absctl-packages:${{ needs.prepare.outputs.packages_build_id }},absctl-container:${{ github.run_number }}
+      jf-build-names: absctl-packages:${{ needs.prepare.outputs.packages_build_id }},absctl-container:${{ github.run_number }},absctl-container-ubi:${{ github.run_number }}
 
   # ---------------------------------------------------------------------------
   # Promote to TEST (Gate 1: DEV -> TEST, developer-owned)

@@ -1,6 +1,7 @@
 group default {
   targets = [
-    "absctl"
+    "absctl",
+    "absctl-ubi"
   ]
 }
 
@@ -40,14 +41,6 @@ variable PLATFORMS {
   default = "linux/amd64,linux/arm64"
 }
 
-variable REGISTRY {
-  default = "docker.io"
-}
-
-variable GO_VERSION {
-  default = "1.27.3"
-}
-
 variable CACHE_FROM {
   default = ""
 }
@@ -60,22 +53,19 @@ variable OUTPUT {
   default = "type=image,push=true"
 }
 
-variable BUILD_MODE {
-  default = "release"
-}
-
 function norm {
   params = [value]
 
   result = value == null || value == "" ? [] : length(regexall(" ", value)) > 0 ? split(" ", value) : [value]
 }
 
+# suffix tells the image variants apart: "" for Alpine, "-ubi" for UBI.
 function tags {
-  params = [service]
+  params = [service, suffix]
   result = LATEST == true ? [
-    "${REPO}/${service}:${TAG}",
-    "${REPO}/${service}:latest"
-  ] : ["${REPO}/${service}:${TAG}"]
+    "${REPO}/${service}:${TAG}${suffix}",
+    "${REPO}/${service}:latest${suffix}"
+  ] : ["${REPO}/${service}:${TAG}${suffix}"]
 }
 
 target absctl {
@@ -93,20 +83,28 @@ target absctl {
     "org.opencontainers.image.created"       = "${ISO8601}"
   }
 
-  args = {
-    GO_VERSION = "${GO_VERSION}"
-    REGISTRY   = "${REGISTRY}"
-    VERSION    = "${VERSION}"
-    BUILD_MODE = "${BUILD_MODE}"
-  }
-
-  secret     = ["id=GOPROXY,env=GOPROXY"]
   context    = "${CONTEXT}"
   dockerfile = "Dockerfile"
   platforms  = split(",", replace("${PLATFORMS}", " ", ","))
   cache-to   = norm("${CACHE_TO}")
   cache-from = norm("${CACHE_FROM}")
 
-  tags   = tags("absctl")
+  tags   = tags("absctl", "")
   output = norm("${OUTPUT}")
+}
+
+# Same binary as the absctl target on a UBI base: the image documented for FIPS 140-3 mode.
+target absctl-ubi {
+  inherits = ["absctl"]
+
+  labels = {
+    "org.opencontainers.image.base.name" = "registry.access.redhat.com/ubi10/ubi-minimal:10.3-1796161733"
+  }
+
+  dockerfile = "Dockerfile.ubi"
+  tags       = tags("absctl", "-ubi")
+
+  # CACHE_TO names the Alpine image's cache; exporting to it as well would make the two targets
+  # overwrite each other's cache, so the UBI image does not export one.
+  cache-to = []
 }
