@@ -52,8 +52,6 @@ github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyU
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
 github.com/aerospike/aerospike-client-go/v8 v8.9.0 h1:SKcGzskEaq1ewOB8dX233hDVp/n7UXnfGG1353iez70=
 github.com/aerospike/aerospike-client-go/v8 v8.9.0/go.mod h1:c/IWx9hALIo6sD4aXP/9C5zMp937vJdskNytuVWdqvc=
-github.com/aerospike/backup-go v0.13.1-0.20261201154237-694655cc14de h1:vr1DXVZB66B+g0LMfGqtjlrqzD/Mh6gejSPA/H2BkaY=
-github.com/aerospike/backup-go v0.13.1-0.20261201154237-694655cc14de/go.mod h1:cHFu7Vu4R5L1wGlC1vtlb4bQjPbyhpXpfDZ6Lnh8i/4=
 github.com/aerospike/backup-go v0.13.1-0.20261203075112-121798df5d46 h1:M7JLVyHs3uXbRr+4X0xGkUNMJVLvsY/SZwSekGVIw3g=
 github.com/aerospike/backup-go v0.13.1-0.20261203075112-121798df5d46/go.mod h1:cHFu7Vu4R5L1wGlC1vtlb4bQjPbyhpXpfDZ6Lnh8i/4=
 github.com/aerospike/tools-common-go v0.5.1 h1:eNkuhlhPaoLnhR+Rkijb7iAeF8TC2rGBqiYECQok8DA=
