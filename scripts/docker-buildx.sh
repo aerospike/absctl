@@ -1,6 +1,5 @@
 #!/bin/bash -e
 WORKSPACE="$(git rev-parse --show-toplevel)"
-REGISTRY="docker.io"
 REPO="aerospike/absctl"
 TAG_LATEST=false
 TAG=""
@@ -40,7 +39,9 @@ while [[ $# -gt 0 ]]; do
 		shift
 		;;
 	--registry)
-		REGISTRY="$2"
+		# Kept so existing callers do not fail: the base images name their registries in the
+		# Dockerfiles, so the value is no longer used.
+		echo "Warning: --registry is ignored; the Dockerfiles name the base image registries" >&2
 		shift
 		shift
 		;;
@@ -99,7 +100,6 @@ PLATFORMS="$PLATFORMS" \
 	CACHE_TO="$CACHE_TO" \
 	CACHE_FROM="$CACHE_FROM" \
 	OUTPUT="$OUTPUT" \
-	REGISTRY="$REGISTRY" \
 	LATEST="$TAG_LATEST" \
 	GIT_BRANCH="$(git rev-parse --abbrev-ref HEAD)" \
 	GIT_COMMIT_SHA="$(git rev-parse HEAD)" \

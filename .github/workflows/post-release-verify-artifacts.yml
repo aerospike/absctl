@@ -212,6 +212,18 @@ jobs:
 
   verify-dockerhub:
     needs: [verify-jfrog-prod]
+    strategy:
+      fail-fast: false
+      matrix:
+        # Image variant: "" for Alpine (Dockerfile), "-ubi" for UBI (Dockerfile.ubi).
+        include:
+          - suffix: ""
+            dockerfile: Dockerfile
+          - suffix: "-ubi"
+            dockerfile: Dockerfile.ubi
+    name: verify-dockerhub (${{ matrix.dockerfile }})
+    env:
+      IMAGE_TAG: ${{ inputs.version }}${{ matrix.suffix }}
     runs-on: ubuntu-24.04
     steps:
       - name: Harden the runner (Audit all outbound calls)
@@ -224,25 +236,37 @@ jobs:
         uses: ./.github/actions/wait-for-dockerhub-tag
         with:
           image: ${{ env.DOCKERHUB_IMAGE }}
-          tag: ${{ inputs.version }}
+          tag: ${{ env.IMAGE_TAG }}
         continue-on-error: true
 
       - name: Report DockerHub status
         run: |
           if [ "${{ steps.wait.outputs.found }}" = "true" ]; then
-            docker buildx imagetools inspect --raw "docker.io/${{ env.DOCKERHUB_IMAGE }}:${{ inputs.version }}" | \
+            docker buildx imagetools inspect --raw "docker.io/${{ env.DOCKERHUB_IMAGE }}:${IMAGE_TAG}" | \
               jq -r '.manifests[]?.platform | "\(.os)/\(.architecture)"' | tee platforms.txt
             for want in "linux/amd64" "linux/arm64"; do
               grep -qx "$want" platforms.txt || echo "::warning::DockerHub manifest missing platform ${want}"
             done
-            echo "### DockerHub: present" >> "$GITHUB_STEP_SUMMARY"
+            echo "### DockerHub (${IMAGE_TAG}): present" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::warning::DockerHub tag ${{ inputs.version }} not found for ${{ env.DOCKERHUB_IMAGE }} within the polling window. artifact-publisher mirroring is external/async -- re-run this workflow later to re-check. Not treating this as a failure."
-            echo "### DockerHub: NOT YET PRESENT (external, async) -- re-run later" >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::DockerHub tag ${IMAGE_TAG} not found for ${{ env.DOCKERHUB_IMAGE }} within the polling window. artifact-publisher mirroring is external/async -- re-run this workflow later to re-check. Not treating this as a failure."
+            echo "### DockerHub (${IMAGE_TAG}): NOT YET PRESENT (external, async) -- re-run later" >> "$GITHUB_STEP_SUMMARY"
           fi
 
   verify-sbom-attestation:
     needs: [verify-jfrog-prod]
+    strategy:
+      fail-fast: false
+      matrix:
+        # Image variant: "" for Alpine (Dockerfile), "-ubi" for UBI (Dockerfile.ubi).
+        include:
+          - suffix: ""
+            dockerfile: Dockerfile
+          - suffix: "-ubi"
+            dockerfile: Dockerfile.ubi
+    name: verify-sbom-attestation (${{ matrix.dockerfile }})
+    env:
+      IMAGE_TAG: ${{ inputs.version }}${{ matrix.suffix }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -267,12 +291,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          IMAGE_REF="${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}/${{ vars.JF_ARTIFACTORY_CONTAINER_PROD }}/${{ env.IMAGE_NAME }}:${{ inputs.version }}"
+          IMAGE_REF="${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}/${{ vars.JF_ARTIFACTORY_CONTAINER_PROD }}/${{ env.IMAGE_NAME }}:${IMAGE_TAG}"
           gh attestation verify "oci://${IMAGE_REF}" --owner aerospike
 
       - name: Verify SBOM/provenance OCI referrers are present
         run: |
-          IMAGE_REF="${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}/${{ vars.JF_ARTIFACTORY_CONTAINER_PROD }}/${{ env.IMAGE_NAME }}:${{ inputs.version }}"
+          IMAGE_REF="${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}/${{ vars.JF_ARTIFACTORY_CONTAINER_PROD }}/${{ env.IMAGE_NAME }}:${IMAGE_TAG}"
           docker buildx imagetools inspect "$IMAGE_REF" --format '{{json .SBOM}}' | tee sbom.json
           if [ "$(cat sbom.json)" = "null" ] || [ -z "$(cat sbom.json)" ]; then
             echo "::error::No SBOM referrer found for ${IMAGE_REF}"
@@ -281,17 +305,30 @@ jobs:
           echo "SBOM referrer present for ${IMAGE_REF}."
 
       - name: Report N/A for RPM/DEB
+        if: matrix.suffix == ''
         run: |
           {
             echo "### SBOM / attestation coverage"
             echo "| Artifact | SBOM/attestation |"
             echo "| --- | --- |"
-            echo "| Docker image | verified (SPDX SBOM + SLSA attestation) |"
+            echo "| Docker images (Alpine and UBI) | verified (SPDX SBOM + SLSA attestation) |"
             echo "| .deb / .rpm | N/A -- no SBOM or attestation is produced anywhere in the build/sign/deploy pipeline for these artifact types (confirmed gap, not a bug in this check) |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   verify-oci-labels:
     needs: [verify-jfrog-prod]
+    strategy:
+      fail-fast: false
+      matrix:
+        # Image variant: "" for Alpine (Dockerfile), "-ubi" for UBI (Dockerfile.ubi).
+        include:
+          - suffix: ""
+            dockerfile: Dockerfile
+          - suffix: "-ubi"
+            dockerfile: Dockerfile.ubi
+    name: verify-oci-labels (${{ matrix.dockerfile }})
+    env:
+      IMAGE_TAG: ${{ inputs.version }}${{ matrix.suffix }}
     runs-on: ubuntu-24.04
     steps:
       - name: Harden the runner (Audit all outbound calls)
@@ -317,7 +354,7 @@ jobs:
       - name: Inspect and verify required labels are present
         run: |
           set -euo pipefail
-          IMAGE_REF="${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}/${{ vars.JF_ARTIFACTORY_CONTAINER_PROD }}/${{ env.IMAGE_NAME }}:${{ inputs.version }}"
+          IMAGE_REF="${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}/${{ vars.JF_ARTIFACTORY_CONTAINER_PROD }}/${{ env.IMAGE_NAME }}:${IMAGE_TAG}"
           docker buildx imagetools inspect "$IMAGE_REF" --format '{{json .Config.Labels}}' | tee labels.json
           fail=0
           for key in title description documentation base.name vendor licenses; do
@@ -334,10 +371,12 @@ jobs:
       - name: Cross-check base.name label against the real Dockerfile
         run: |
           set -euo pipefail
-          IMAGE_REF="${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}/${{ vars.JF_ARTIFACTORY_CONTAINER_PROD }}/${{ env.IMAGE_NAME }}:${{ inputs.version }}"
+          IMAGE_REF="${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}/${{ vars.JF_ARTIFACTORY_CONTAINER_PROD }}/${{ env.IMAGE_NAME }}:${IMAGE_TAG}"
           label_base="$(docker buildx imagetools inspect "$IMAGE_REF" --format '{{json .Config.Labels}}' | jq -r '."org.opencontainers.image.base.name"')"
-          dockerfile_from="$(grep -E '^FROM' Dockerfile | tail -1 | awk '{print $2}')"
+          dockerfile_from="$(grep -E '^FROM' "${{ matrix.dockerfile }}" | tail -1 | awk '{print $2}')"
+          # Older tags spell the registry as ${REGISTRY}; the label never carries the digest pin.
           resolved_from="${dockerfile_from//\$\{REGISTRY\}/docker.io}"
+          resolved_from="${resolved_from%@sha256:*}"
           echo "Label base.name:        ${label_base}"
           echo "Dockerfile FROM (real): ${resolved_from}"
           if [ "$label_base" != "$resolved_from" ]; then
@@ -482,6 +521,11 @@ jobs:
       - name: Verify the binary links the pinned Go Cryptographic Module
         run: |
           set -euo pipefail
+          # Versions released before the module was pinned have no check script.
+          if [ ! -x scripts/check-fips-build.sh ]; then
+            echo "::notice::scripts/check-fips-build.sh is absent at ${{ inputs.version }}; skipping the Go Cryptographic Module check."
+            exit 0
+          fi
           cid="$(docker create --platform "linux/${{ matrix.arch }}" "${{ steps.pull.outputs.ref }}")"
           trap 'docker rm -f "$cid" >/dev/null' EXIT
           docker cp "${cid}:/usr/bin/absctl" ./absctl

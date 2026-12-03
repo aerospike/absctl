@@ -41,10 +41,6 @@ variable PLATFORMS {
   default = "linux/amd64,linux/arm64"
 }
 
-variable REGISTRY {
-  default = "docker.io"
-}
-
 variable CACHE_FROM {
   default = ""
 }
@@ -87,10 +83,6 @@ target absctl {
     "org.opencontainers.image.created"       = "${ISO8601}"
   }
 
-  args = {
-    REGISTRY = "${REGISTRY}"
-  }
-
   context    = "${CONTEXT}"
   dockerfile = "Dockerfile"
   platforms  = split(",", replace("${PLATFORMS}", " ", ","))
@@ -106,9 +98,13 @@ target absctl-ubi {
   inherits = ["absctl"]
 
   labels = {
-    "org.opencontainers.image.base.name" = "registry.access.redhat.com/ubi10/ubi-minimal:10.0"
+    "org.opencontainers.image.base.name" = "registry.access.redhat.com/ubi10/ubi-minimal:10.3-1796161733"
   }
 
   dockerfile = "Dockerfile.ubi"
   tags       = tags("absctl", "-ubi")
+
+  # CACHE_TO names the Alpine image's cache; exporting to it as well would make the two targets
+  # overwrite each other's cache, so the UBI image does not export one.
+  cache-to = []
 }

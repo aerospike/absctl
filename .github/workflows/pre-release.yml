@@ -339,6 +339,8 @@ jobs:
         grep " ${NFPM_DEB}\$" checksums.txt | sha256sum -c -
         sudo apt-get install -y "./${NFPM_DEB}"
         make packages BUILD_MODE=release
+        scripts/check-fips-build.sh "$(make -s print-gofips140)" \
+          dist/absctl_linux_amd64 dist/absctl_linux_arm64
 
         # shared-workflows classifies a .deb into a distro pool (jammy/noble/bookworm/...)
         # by pattern-matching a token like "ubuntu22.04"/"debian12" in the FILENAME itself
@@ -440,6 +442,7 @@ jobs:
         run: |
           set -euxo pipefail
           make macos-pkg VERSION="$VERSION" MAC_ARCH="$MAC_ARCH"
+          scripts/check-fips-build.sh "$(make -s print-gofips140)" "dist/absctl_darwin_${MAC_ARCH}"
 
           # Publish the installer and nothing else: `make macos-pkg` also leaves the bare
           # dist/absctl_darwin_<arch> binary behind, and anything sitting in the uploaded
@@ -859,10 +862,13 @@ jobs:
         with:
           fetch-depth: 1
 
+      # check-latest: build with the newest Go patch of the go.mod version rather than whatever
+      # patch the runner's tool cache holds.
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: 'go.mod'
+          check-latest: true
           cache: false
 
       - name: Build Linux binaries
@@ -910,8 +916,6 @@ jobs:
       # The artifact holds absctl_linux_<arch>; dist/ is not in the checkout, so it can be the
       # destination the Dockerfile copies from.
       gh-context-artifacts-json: '[{"name":"docker-linux-binaries","dest":"dist"}]'
-      build-args-json: >-
-        {"REGISTRY":"docker.io"}
       labels-json: >-
         {"org.opencontainers.image.title":"Aerospike Backup CLI",
         "org.opencontainers.image.description":"Command-line tool for backing up and restoring Aerospike data",
@@ -937,6 +941,8 @@ jobs:
       jf-build-name: absctl-container-ubi
       image-name: absctl
       app-name: Aerospike Backup CLI
+      # The "-ubi" suffix keeps the immutable tag and cache apart from the Alpine image; the
+      # version label below is overridden so it still reports the absctl version.
       app-version: ${{ needs.prepare.outputs.package_version }}-ubi
       versions-override: ${{ needs.prepare.outputs.docker_ubi_versions_override }}
       context: .
@@ -946,7 +952,8 @@ jobs:
         {"org.opencontainers.image.title":"Aerospike Backup CLI",
         "org.opencontainers.image.description":"Command-line tool for backing up and restoring Aerospike data",
         "org.opencontainers.image.documentation":"https://github.com/aerospike/absctl?tab=readme-ov-file#absctl",
-        "org.opencontainers.image.base.name":"registry.access.redhat.com/ubi10/ubi-minimal:10.0",
+        "org.opencontainers.image.base.name":"registry.access.redhat.com/ubi10/ubi-minimal:10.3-1796161733",
+        "org.opencontainers.image.version":"${{ needs.prepare.outputs.package_version }}",
         "org.opencontainers.image.vendor":"Aerospike",
         "org.opencontainers.image.licenses":"Apache-2.0"}
 
@@ -955,7 +962,9 @@ jobs:
   # ---------------------------------------------------------------------------
 
   create-release-bundle:
-    needs: [prepare, deploy-packages, build-docker-image, build-docker-image-ubi]
+    # go-releaser is here only as a gate: it checks the GoReleaser build and the pinned
+    # Go Cryptographic Module version, and the release must not proceed if that fails.
+    needs: [go-releaser, prepare, deploy-packages, build-docker-image, build-docker-image-ubi]
     permissions:
       contents: read
       id-token: write

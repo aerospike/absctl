@@ -30,6 +30,7 @@ jobs:
       artifact_version: ${{ steps.metadata.outputs.ARTIFACT_VERSION }}
       go_version: ${{ steps.metadata.outputs.GO_VERSION }}
       image_tags: ${{ steps.metadata.outputs.IMAGE_TAGS }}
+      ubi_image_tags: ${{ steps.metadata.outputs.UBI_IMAGE_TAGS }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -84,14 +85,18 @@ jobs:
             echo "::error::branch '${REF_NAME}' does not map to a usable image tag ('${IMAGE_TAGS}')"
             exit 1
           fi
+          # The UBI image tag adds "-ubi"; shorten the branch part so it stays within 128 chars.
+          UBI_IMAGE_TAGS="${IMAGE_TAGS:0:124}-ubi"
 
           echo "Resolved GO_VERSION=${GO_VERSION}"
           echo "Resolved ARTIFACT_VERSION=${ARTIFACT_VERSION}"
           echo "Resolved IMAGE_TAGS=${IMAGE_TAGS}"
+          echo "Resolved UBI_IMAGE_TAGS=${UBI_IMAGE_TAGS}"
           {
             echo "GO_VERSION=${GO_VERSION}"
             echo "ARTIFACT_VERSION=${ARTIFACT_VERSION}"
             echo "IMAGE_TAGS=${IMAGE_TAGS}"
+            echo "UBI_IMAGE_TAGS=${UBI_IMAGE_TAGS}"
           } >> "$GITHUB_OUTPUT"
 
           {
@@ -101,7 +106,7 @@ jobs:
             echo "| Branch | \`${REF_NAME}\` |"
             echo "| Commit | \`${SHORT_SHA}\` |"
             echo "| Package version | \`${ARTIFACT_VERSION}\` |"
-            echo "| Image tags | \`${ARTIFACT_VERSION}_<timestamp>\`, \`${IMAGE_TAGS}\` (UBI: same with \`-ubi\`) |"
+            echo "| Image tags | \`${ARTIFACT_VERSION}_<timestamp>\`, \`${IMAGE_TAGS}\` (UBI: \`${UBI_IMAGE_TAGS}\`) |"
             echo "| Go version | \`${GO_VERSION}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -149,6 +154,8 @@ jobs:
 
         echo "Building packages..."
         make packages BUILD_MODE=release VERSION="${VERSION}"
+        scripts/check-fips-build.sh "$(make -s print-gofips140)" \
+          dist/absctl_linux_amd64 dist/absctl_linux_arm64
 
         # Publish deb/rpm packages only: drop binaries and other build leftovers from dist/
         # so nothing is uploaded to database-generic-dev-local.
@@ -261,8 +268,6 @@ jobs:
       gh-context-artifacts-json: '[{"name":"docker-linux-binaries","dest":"dist"}]'
       oidc-audience: ${{ vars.JF_OIDC_AUDIENCE }}
       oidc-provider-name: ${{ vars.JF_OIDC_PROVIDER }}
-      build-args-json: >-
-        {"REGISTRY":"docker.io"}
       labels-json: >-
         {"org.opencontainers.image.title":"Aerospike Backup CLI",
         "org.opencontainers.image.description":"Command-line tool for backing up and restoring Aerospike data",
@@ -285,8 +290,10 @@ jobs:
       jf-build-name: absctl-qa-container-ubi
       image-name: absctl
       app-name: Aerospike Backup CLI
+      # The "-ubi" suffix keeps the immutable tag and cache apart from the Alpine image; the
+      # version label below is overridden so it still reports the absctl version.
       app-version: ${{ needs.prepare.outputs.artifact_version }}-ubi
-      versions-override: ${{ needs.prepare.outputs.image_tags }}-ubi
+      versions-override: ${{ needs.prepare.outputs.ubi_image_tags }}
       context: .
       file: Dockerfile.ubi
       gh-context-artifacts-json: '[{"name":"docker-linux-binaries","dest":"dist"}]'
@@ -296,6 +303,7 @@ jobs:
         {"org.opencontainers.image.title":"Aerospike Backup CLI",
         "org.opencontainers.image.description":"Command-line tool for backing up and restoring Aerospike data",
         "org.opencontainers.image.documentation":"https://github.com/aerospike/absctl?tab=readme-ov-file#absctl",
-        "org.opencontainers.image.base.name":"registry.access.redhat.com/ubi10/ubi-minimal:10.0",
+        "org.opencontainers.image.base.name":"registry.access.redhat.com/ubi10/ubi-minimal:10.3-1796161733",
+        "org.opencontainers.image.version":"${{ needs.prepare.outputs.artifact_version }}",
         "org.opencontainers.image.vendor":"Aerospike",
         "org.opencontainers.image.licenses":"Apache-2.0"}

@@ -17,24 +17,29 @@ package main
 import (
 	"crypto/fips140"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-// TestFIPSModuleVersion checks that a build with GOFIPS140 set to a module version links exactly
-// that version of the Go Cryptographic Module. Run it through `make test-fips`, which passes the
-// pinned version. Plain `go test` runs have no GOFIPS140 and skip.
+// certifiedModuleVersion is the CMVP-certified Go Cryptographic Module version (CMVP #5247) that
+// absctl must link. Keep in sync with GOFIPS140 in the Makefile and .goreleaser.yaml.
+const certifiedModuleVersion = "v1.0.0"
+
+// TestFIPSModuleVersion checks that the build links the certified Go Cryptographic Module and
+// keeps FIPS 140-3 mode off by default. Run it through `make test-fips`, which builds with the
+// Makefile's GOFIPS140. Plain `go test` runs have no GOFIPS140 and skip.
 func TestFIPSModuleVersion(t *testing.T) {
 	t.Parallel()
 
-	want := os.Getenv("GOFIPS140")
-	if !strings.HasPrefix(want, "v") {
-		t.Skip("GOFIPS140 is not set to a module version; run `make test-fips`")
+	pinned := os.Getenv("GOFIPS140")
+	if pinned == "" {
+		t.Skip("GOFIPS140 is not set; run `make test-fips`")
 	}
 
-	assert.Equal(t, want, fips140.Version())
+	require.Equal(t, certifiedModuleVersion, pinned, "GOFIPS140 must pin the certified module version")
+	assert.Equal(t, certifiedModuleVersion, fips140.Version())
 	// The //go:debug directive in main.go keeps FIPS 140-3 mode off by default.
 	assert.False(t, fips140.Enabled(), "FIPS 140-3 mode must be off by default")
 }

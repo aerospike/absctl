@@ -1,14 +1,13 @@
 # syntax=docker/dockerfile:1.12.0
 
-ARG REGISTRY="docker.io"
-
 # The image does not build absctl: it copies the binary that `make buildx` (or the release
-# pipeline) already built into dist/, so this image and Dockerfile.ubi ship the same bytes as
-# the other release artifacts. Build the binary first, or use `make docker-build`.
+# pipeline) already built into dist/, so this image and Dockerfile.ubi ship the same binary.
+# Build the binary first, or use `make docker-build`.
 
 # Pinned to the Alpine 3.24 release line: the `3.24` tag always resolves to the
 # newest 3.24.x patch release, so rebuilds pick up fixes without jumping to 3.25.
-FROM ${REGISTRY}/alpine:3.24
+# The registry is spelled out so Dependabot can track the image.
+FROM docker.io/alpine:3.24
 
 ARG TARGETOS
 ARG TARGETARCH
