@@ -228,11 +228,12 @@ func logBackupConfig(logger *slog.Logger, params *BackupServiceConfig, backupCon
 		slog.String("namespace", backupConfig.Namespace),
 		getEncryptionLog(params.Encryption),
 		getCompressionLog(params.Compression),
-		slog.String("partition-list", params.Backup.PartitionList),
+		slog.String("partition-list", models.JoinList(params.Backup.PartitionList)),
 		slog.Any("node-list", backupConfig.NodeList),
 		slog.Any("set-list", backupConfig.SetList),
 		slog.Any("bin-list", backupConfig.BinList),
 		slog.Any("rack-list", backupConfig.RackList),
+		slog.String("prefer-racks", models.JoinList(params.Backup.PreferRacks)),
 		// ParallelRead and ParallelWrite are the same for scan backup.
 		slog.Any("parallel", backupConfig.ParallelRead),
 		slog.Bool("no-records", backupConfig.NoRecords),

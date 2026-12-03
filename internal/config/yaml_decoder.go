@@ -32,6 +32,12 @@ func DecodeBackupServiceConfig(ctx context.Context, filename string) (*BackupSer
 		return nil, err
 	}
 
+	// The lists are checked before the secrets are loaded, which may reach the
+	// Secret Agent, so that its errors do not hide an invalid list.
+	if err := backupDto.ValidateLists(); err != nil {
+		return nil, err
+	}
+
 	if err := backupDto.LoadSecrets(ctx); err != nil {
 		return nil, fmt.Errorf("failed to resolve secrets: %w", err)
 	}
@@ -47,6 +53,10 @@ func DecodeBackupServiceConfig(ctx context.Context, filename string) (*BackupSer
 func dtoToBackupServiceConfig(dtoBackup *dto.Backup) (*BackupServiceConfig, error) {
 	if dtoBackup == nil {
 		return nil, fmt.Errorf("dto is nil")
+	}
+
+	if err := dtoBackup.ValidateLists(); err != nil {
+		return nil, err
 	}
 
 	asConfig, err := dtoBackup.Cluster.ToAerospikeConfig()
@@ -78,6 +88,12 @@ func DecodeRestoreServiceConfig(ctx context.Context, filename string) (*RestoreS
 		return nil, err
 	}
 
+	// The lists are checked before the secrets are loaded, which may reach the
+	// Secret Agent, so that its errors do not hide an invalid list.
+	if err := restoreDto.ValidateLists(); err != nil {
+		return nil, err
+	}
+
 	if err := restoreDto.LoadSecrets(ctx); err != nil {
 		return nil, fmt.Errorf("failed to resolve secrets: %w", err)
 	}
@@ -93,6 +109,10 @@ func DecodeRestoreServiceConfig(ctx context.Context, filename string) (*RestoreS
 func dtoToRestoreServiceConfig(dtoRestore *dto.Restore) (*RestoreServiceConfig, error) {
 	if dtoRestore == nil {
 		return nil, fmt.Errorf("dto is nil")
+	}
+
+	if err := dtoRestore.ValidateLists(); err != nil {
+		return nil, err
 	}
 
 	asConfig, err := dtoRestore.Cluster.ToAerospikeConfig()
@@ -139,6 +159,12 @@ func DecodeServerBackupServiceConfig(
 		return nil, err
 	}
 
+	// The lists are checked before the secrets are loaded, which may reach the
+	// Secret Agent, so that its errors do not hide an invalid list.
+	if err := backupDto.ValidateLists(); err != nil {
+		return nil, err
+	}
+
 	if err := backupDto.LoadSecrets(ctx); err != nil {
 		return nil, fmt.Errorf("failed to resolve secrets: %w", err)
 	}
@@ -151,6 +177,10 @@ func dtoToServerBackupServiceConfig(
 ) (*ServerBackupServiceConfig, error) {
 	if dtoBackup == nil {
 		return nil, fmt.Errorf("dto is nil")
+	}
+
+	if err := dtoBackup.ValidateLists(); err != nil {
+		return nil, err
 	}
 
 	asConfig, err := dtoBackup.Cluster.ToAerospikeConfig()
@@ -210,6 +240,12 @@ func DecodeServerRestoreServiceConfig(
 		return nil, err
 	}
 
+	// The lists are checked before the secrets are loaded, which may reach the
+	// Secret Agent, so that its errors do not hide an invalid list.
+	if err := restoreDto.ValidateLists(); err != nil {
+		return nil, err
+	}
+
 	if err := restoreDto.LoadSecrets(ctx); err != nil {
 		return nil, fmt.Errorf("failed to resolve secrets: %w", err)
 	}
@@ -222,6 +258,10 @@ func dtoToServerRestoreServiceConfig(
 ) (*ServerRestoreServiceConfig, error) {
 	if dtoRestore == nil {
 		return nil, fmt.Errorf("dto is nil")
+	}
+
+	if err := dtoRestore.ValidateLists(); err != nil {
+		return nil, err
 	}
 
 	asConfig, err := dtoRestore.Cluster.ToAerospikeConfig()

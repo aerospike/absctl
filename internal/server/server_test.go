@@ -73,6 +73,7 @@ const (
 	testRequestProfile         = "default"
 	testRequestEndpoint        = "http://127.0.0.1:9000"
 	testRequestSetList         = "set1,set2"
+	testRequestSetListPadded   = " set1 , set2 "
 	testRequestFilterExp       = "kwGTUQKkYmluMQE="
 	// Backup ids have the job id form, the only one a manifest is looked up by.
 	testRequestBackupID  = "261025T120000-ab12"

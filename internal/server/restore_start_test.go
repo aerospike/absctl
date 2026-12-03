@@ -317,6 +317,24 @@ func TestServiceRestoreRequest(t *testing.T) {
 			},
 		},
 		{
+			// White space around the list elements is not sent.
+			name: "padded lists",
+			give: &models.ServerRestore{
+				Namespace: testRequestNamespace,
+				BackupIDs: testRequestBackupID + " , " + testRequestBackupID2,
+				SetList:   testRequestSetListPadded,
+			},
+			want: func() *infomodels.RequestRestore {
+				common := testRequestCommon()
+				common.SetList = testRequestSetList
+
+				return &infomodels.RequestRestore{
+					RequestCommon: common,
+					BackupIDs:     testRequestBackupIDs,
+				}
+			},
+		},
+		{
 			name: "cold restore",
 			give: &models.ServerRestore{
 				Namespace:        testRequestNamespace,

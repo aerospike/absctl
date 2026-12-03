@@ -16,6 +16,7 @@ package models
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/aerospike/aerospike-client-go/v8"
@@ -60,6 +61,12 @@ func (r *Restore) IsDirectoryRestore() bool {
 func (r *Restore) Validate() error {
 	if r == nil {
 		return nil
+	}
+
+	// The lists are checked first, so that the checks below, which only ask whether a
+	// list is set, see a list that is valid.
+	if err := r.validateLists(); err != nil {
+		return err
 	}
 
 	if r.InputFile == "" &&
@@ -109,12 +116,37 @@ func (r *Restore) Validate() error {
 	return nil
 }
 
+// validateLists checks every list: none may hold an empty element, and the namespace
+// is one namespace, or a source and a destination namespace. They are checked in the
+// validate-only mode too, where the common settings are not.
+func (r *Restore) validateLists() error {
+	if err := r.Common.validateLists(); err != nil {
+		return err
+	}
+
+	if _, err := ParseList("directory-list", r.DirectoryList); err != nil {
+		return err
+	}
+
+	namespaces, err := ParseList("namespace", r.Namespace)
+	if err != nil {
+		return err
+	}
+
+	if len(namespaces) > 2 {
+		return fmt.Errorf("namespace must be a namespace or a source and a destination namespace, got %d namespaces",
+			len(namespaces))
+	}
+
+	return nil
+}
+
 // NamespaceConfig creates and returns a RestoreNamespaceConfig with source and destination namespaces
 // derived from r.Namespace. If one namespace is provided,
 // it sets both source and destination to the same value.
-// Returns nil if invalid input (e.g., more than two namespaces) is provided.
+// Returns nil unless r.Namespace holds one or two namespaces.
 func (r *Restore) NamespaceConfig() *backup.RestoreNamespaceConfig {
-	nsArr := SplitByComma(r.Namespace)
+	nsArr := SplitList(r.Namespace)
 
 	var source, destination string
 
@@ -180,16 +212,14 @@ func (r *Restore) WriteRetryPolicy() *models.RetryPolicy {
 	)
 }
 
-// Sets converts the SetList string into a slice of set names by splitting it using commas.
-// Returns nil if empty.
+// Sets returns the set list as set names. Returns nil if empty.
 func (r *Restore) Sets() []string {
-	return SplitByComma(r.SetList)
+	return SplitList(r.SetList)
 }
 
-// Bins converts the BinList string into a slice of bin names by splitting it using commas.
-// Returns nil if empty.
+// Bins returns the bin list as bin names. Returns nil if empty.
 func (r *Restore) Bins() []string {
-	return SplitByComma(r.BinList)
+	return SplitList(r.BinList)
 }
 
 func recordExistsAction(replace, unique bool) aerospike.RecordExistsAction {

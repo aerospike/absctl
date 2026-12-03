@@ -18,7 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"strings"
 
 	infomodels "github.com/aerospike/backup-go/pkg/asinfo/models"
@@ -37,11 +36,6 @@ const (
 	// maxServerRestoreBackupIDs is the number of backups a single restore reads at most.
 	maxServerRestoreBackupIDs = 32
 )
-
-// backupIDsSeparator separates the ids of the backups a single restore reads. The
-// server takes them as one comma-separated parameter, so they are carried as a
-// string rather than a slice all the way down to the request.
-const backupIDsSeparator = ","
 
 // ServerRestore contains flags that will be mapped to ServerRestore.
 type ServerRestore struct {
@@ -90,13 +84,11 @@ func (s *ServerRestore) RestorePolicy() infomodels.RestorePolicy {
 	return infomodels.RestorePolicy(strings.ToLower(s.Policy))
 }
 
-// BackupIDList returns the ids of the backups to restore from, one per element.
+// BackupIDList returns the ids of the backups to restore from, one per element. The
+// server takes them as one comma-separated parameter, so they are carried as a string
+// (see JoinList) all the way down to the request.
 func (s *ServerRestore) BackupIDList() []string {
-	if s.BackupIDs == "" {
-		return nil
-	}
-
-	return strings.Split(s.BackupIDs, backupIDsSeparator)
+	return SplitList(s.BackupIDs)
 }
 
 func (s *ServerRestore) Validate() error {
@@ -174,17 +166,17 @@ func (s *ServerRestore) validateJobSettings() error {
 	return nil
 }
 
-// validateBackupIDs checks the backup id list the server is sent verbatim. The server
-// rejects an empty element of the list, and every backup is looked up by its id, so both
-// are caught here rather than after the cluster and the object storage are reached.
+// validateBackupIDs checks the backup id list the server is sent. The server rejects an
+// empty element of the list, and every backup is looked up by its id, so both are
+// caught here rather than after the cluster and the object storage are reached.
 func (s *ServerRestore) validateBackupIDs() error {
-	if s.BackupIDs == "" {
-		return errors.New("backup-ids is required")
+	ids, err := ParseList("backup-ids", s.BackupIDs)
+	if err != nil {
+		return err
 	}
 
-	ids := s.BackupIDList()
-	if slices.Contains(ids, "") {
-		return errors.New("backup-ids must not contain an empty id")
+	if ids == nil {
+		return errors.New("backup-ids is required")
 	}
 
 	if len(ids) > maxServerRestoreBackupIDs {

@@ -27,6 +27,7 @@ import (
 
 const (
 	testServerRestoreJobID = "restore-job-1"
+	errMsgBackupIDsEmpty   = "backup-ids" + errMsgEmptyElementSuffix
 	testServerSecondJobID  = "261025T130000-cd34"
 	// testServerBackupIDs is the list form a multi-backup restore is given.
 	testServerBackupIDs  = testServerJobID + "," + testServerSecondJobID
@@ -84,6 +85,11 @@ func TestServerRestore_BackupIDList(t *testing.T) {
 		{
 			name:          "several ids",
 			giveBackupIDs: testServerBackupIDs,
+			want:          []string{testServerJobID, testServerSecondJobID},
+		},
+		{
+			name:          "padded ids",
+			giveBackupIDs: fmt.Sprintf(" %s , %s ", testServerJobID, testServerSecondJobID),
 			want:          []string{testServerJobID, testServerSecondJobID},
 		},
 		{
@@ -584,7 +590,7 @@ func TestServerRestore_Validate(t *testing.T) {
 				return restore
 			},
 			wantErr:    true,
-			wantErrMsg: "backup-ids must not contain an empty id",
+			wantErrMsg: errMsgBackupIDsEmpty,
 		},
 		{
 			name: "backup id of another form in the backup id list",
@@ -604,7 +610,7 @@ func TestServerRestore_Validate(t *testing.T) {
 				return restore
 			},
 			wantErr:    true,
-			wantErrMsg: "backup-ids must not contain an empty id",
+			wantErrMsg: errMsgBackupIDsEmpty,
 		},
 		{
 			name: "repeated id in the backup id list",
