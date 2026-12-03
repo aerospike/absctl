@@ -54,11 +54,6 @@ const (
 	// paddedRefPlain is testutil.SecretRefPlain in the white space that may surround
 	// a reference.
 	paddedRefPlain = " \t" + testutil.SecretRefPlain + "\n"
-
-	// wantCaFileRequiresTLS is the error for a CA file while TLS is disabled.
-	wantCaFileRequiresTLS = pathCaFile + " requires cluster.tls.enable: true"
-	// wantTLSDisabledCaFile is that error as loading the secrets reports it.
-	wantTLSDisabledCaFile = "invalid TLS configuration: " + wantCaFileRequiresTLS
 )
 
 // secretValues is what the DTO-to-model conversion makes of the secret-capable
@@ -351,9 +346,9 @@ func TestBackup_LoadSecrets_UnknownSecret(t *testing.T) {
 	require.ErrorContains(t, err, testutil.SecretRefUnknown)
 }
 
-// TestBackup_LoadSecrets_TLSDisabled checks that TLS settings while TLS is
-// disabled are rejected before any reference is resolved, and by the conversion
-// too, instead of being ignored.
+// TestBackup_LoadSecrets_TLSDisabled checks that the references of the TLS
+// settings are not resolved while TLS is disabled, like the settings themselves are
+// not parsed then.
 func TestBackup_LoadSecrets_TLSDisabled(t *testing.T) {
 	t.Parallel()
 
@@ -366,11 +361,9 @@ func TestBackup_LoadSecrets_TLSDisabled(t *testing.T) {
 	})
 	backup.Cluster.TLS.Enable = new(false)
 
-	require.EqualError(t, backup.LoadSecrets(t.Context()), wantTLSDisabledCaFile)
-	assert.Equal(t, testutil.SecretRefPlain, derefString(backup.Cluster.Password))
+	require.NoError(t, backup.LoadSecrets(t.Context()))
+	assert.Equal(t, secretValues{Password: testutil.SecretMarker}, convert(t, backup))
 	assert.Equal(t, testutil.SecretRefPathMissing, derefString(backup.Cluster.TLS.CaFile))
-
-	require.EqualError(t, backup.Cluster.applyTLS(flags.NewDefaultAerospikeFlags()), wantCaFileRequiresTLS)
 }
 
 // TestBackup_LoadSecrets_AgentTLSWithoutCA checks that Secret Agent TLS settings
@@ -384,8 +377,7 @@ func TestBackup_LoadSecrets_AgentTLSWithoutCA(t *testing.T) {
 	backup := newSecretBackup(t, fixture, map[string]string{pathPassword: testutil.SecretRefPlain})
 	backup.SecretAgent.TLSName = new(fixture.Host)
 
-	require.EqualError(t, backup.LoadSecrets(t.Context()), "invalid TLS configuration: secret agent "+
-		"--sa-tls-name (secret-agent.tls-name) requires --sa-ca-file (secret-agent.ca-file)")
+	require.EqualError(t, backup.LoadSecrets(t.Context()), "secret-agent.tls-name requires secret-agent.ca-file")
 	assert.Equal(t, testutil.SecretRefPlain, derefString(backup.Cluster.Password))
 }
 
@@ -494,9 +486,9 @@ func newGatedDocs(fixture testutil.SecretFixture) []gatedDoc {
 	return docs
 }
 
-// TestLoadSecrets_TLSDisabled checks for every configuration file that a TLS
-// setting while TLS is disabled is rejected before the Secret Agent is contacted:
-// no reference is resolved.
+// TestLoadSecrets_TLSDisabled checks for every configuration file that the
+// references of the TLS settings are left alone while TLS is disabled: a reference
+// that cannot be used is an error only when it is resolved.
 func TestLoadSecrets_TLSDisabled(t *testing.T) {
 	t.Parallel()
 
@@ -512,29 +504,9 @@ func TestLoadSecrets_TLSDisabled(t *testing.T) {
 			}
 			tt.cluster.TLS = tls
 
-			require.EqualError(t, tt.loader.LoadSecrets(t.Context()), wantTLSDisabledCaFile)
-			assert.Equal(t, testutil.SecretRefPlain, derefString(tt.cluster.User))
-			assert.Equal(t, testutil.SecretRefPathMissing, derefString(tls.CaFile))
-		})
-	}
-}
-
-// TestLoadSecrets_TLSDisabledDefaults checks for every configuration file that the
-// default TLS section, which has TLS disabled and the default protocols, resolves
-// the other references.
-func TestLoadSecrets_TLSDisabledDefaults(t *testing.T) {
-	t.Parallel()
-
-	fixture := testutil.NewSecretAgentFixture(t)
-
-	for _, tt := range newGatedDocs(fixture) {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			tt.cluster.TLS = defaultClusterTLS()
-
 			require.NoError(t, tt.loader.LoadSecrets(t.Context()))
 			assert.Equal(t, testutil.SecretMarker, derefString(tt.cluster.User))
+			assert.Equal(t, testutil.SecretRefPathMissing, derefString(tls.CaFile))
 		})
 	}
 }

@@ -15,7 +15,6 @@
 package models
 
 import (
-	"cmp"
 	"strings"
 	"testing"
 
@@ -160,58 +159,62 @@ func TestSecretAgent_Validate(t *testing.T) {
 	}
 }
 
-// TestSecretAgent_ValidateTLS checks, through Validate, that a TLS setting of a
-// configured Secret Agent is rejected without a CA file, with which alone the agent
-// client uses TLS.
-func TestSecretAgent_ValidateTLS(t *testing.T) {
+// TestSecretAgent_TLSSettingWithoutCA checks that a TLS setting of a configured
+// Secret Agent is reported without a CA file, with which alone the agent client
+// uses TLS.
+func TestSecretAgent_TLSSettingWithoutCA(t *testing.T) {
 	t.Parallel()
 
 	const (
 		address = "agent.local"
 		tlsName = "agent.example.com"
-
-		wantRequiresCA = "requires --sa-ca-file (secret-agent.ca-file)"
 	)
 
 	tests := []struct {
-		name    string
-		give    SecretAgent
-		wantErr string
+		name string
+		give *SecretAgent
+		want string
 	}{
-		{name: "no TLS settings", give: SecretAgent{Address: address}},
-		{name: "CA file only", give: SecretAgent{Address: address, CaFile: testCaFile}},
+		{name: "nil agent"},
+		{name: "no TLS settings", give: &SecretAgent{Address: address}},
+		{name: "CA file only", give: &SecretAgent{Address: address, CaFile: testCaFile}},
 		{
 			name: "all TLS settings with CA file",
-			give: SecretAgent{Address: address, CaFile: testCaFile, CertFile: testCertFile, KeyFile: testKeyFile, TLSName: tlsName},
+			give: &SecretAgent{Address: address, CaFile: testCaFile, CertFile: testCertFile, KeyFile: testKeyFile, TLSName: tlsName},
 		},
 		{
 			// An agent without an address is not used.
 			name: "TLS name without address",
-			give: SecretAgent{TLSName: tlsName},
+			give: &SecretAgent{TLSName: tlsName},
 		},
 		{
 			// An agent on a unix socket is local and takes no TLS.
 			name: "TLS name on a unix socket",
-			give: SecretAgent{ConnectionType: sa.ConnectionTypeUDS, Address: address, TLSName: tlsName},
+			give: &SecretAgent{ConnectionType: sa.ConnectionTypeUDS, Address: address, TLSName: tlsName},
 		},
 		{
 			name: "TLS name on a unix socket in upper case",
-			give: SecretAgent{ConnectionType: strings.ToUpper(sa.ConnectionTypeUDS), Address: address, TLSName: tlsName},
+			give: &SecretAgent{ConnectionType: strings.ToUpper(sa.ConnectionTypeUDS), Address: address, TLSName: tlsName},
 		},
 		{
-			name:    "cert and key files without CA file",
-			give:    SecretAgent{Address: address, CertFile: testCertFile, KeyFile: testKeyFile},
-			wantErr: "secret agent --sa-cert-file (secret-agent.cert-file) " + wantRequiresCA,
+			name: "cert and key files without CA file",
+			give: &SecretAgent{Address: address, CertFile: testCertFile, KeyFile: testKeyFile},
+			want: "cert-file",
 		},
 		{
-			name:    "key file without CA file",
-			give:    SecretAgent{Address: address, KeyFile: testKeyFile},
-			wantErr: "secret agent --sa-key-file (secret-agent.key-file) " + wantRequiresCA,
+			name: "key file without CA file",
+			give: &SecretAgent{Address: address, KeyFile: testKeyFile},
+			want: "key-file",
 		},
 		{
-			name:    "TLS name without CA file",
-			give:    SecretAgent{Address: address, TLSName: tlsName},
-			wantErr: "secret agent --sa-tls-name (secret-agent.tls-name) " + wantRequiresCA,
+			name: "TLS name without CA file",
+			give: &SecretAgent{Address: address, TLSName: tlsName},
+			want: "tls-name",
+		},
+		{
+			name: "TLS name over TCP in upper case",
+			give: &SecretAgent{ConnectionType: strings.ToUpper(sa.ConnectionTypeTCP), Address: address, TLSName: tlsName},
+			want: "tls-name",
 		},
 	}
 
@@ -219,27 +222,9 @@ func TestSecretAgent_ValidateTLS(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			agent := tt.give
-			agent.ConnectionType = cmp.Or(agent.ConnectionType, sa.ConnectionTypeTCP)
-
-			err := agent.Validate()
-			if tt.wantErr != "" {
-				require.EqualError(t, err, tt.wantErr)
-				return
-			}
-
-			require.NoError(t, err)
+			assert.Equal(t, tt.want, tt.give.TLSSettingWithoutCA())
 		})
 	}
-}
-
-// TestSecretAgent_ValidateTLSNil checks that a missing agent has nothing to check.
-func TestSecretAgent_ValidateTLSNil(t *testing.T) {
-	t.Parallel()
-
-	var agent *SecretAgent
-
-	require.NoError(t, agent.ValidateTLS())
 }
 
 // Secret Agent Tests

@@ -90,59 +90,6 @@ type ClusterTLS struct {
 	KeyFilePassword *string `yaml:"keyfile-password"`
 }
 
-// checkDisabled returns an error when a TLS setting is set while TLS is disabled:
-// the setting would be ignored and the connection would run in plaintext although
-// the file asks for TLS settings. The default protocols, in any spelling, set
-// nothing, as the defaults of every file fill them in.
-func (t *ClusterTLS) checkDisabled() error {
-	if !isDefaultTLSProtocols(derefString(t.Protocols)) {
-		return errTLSDisabled("protocols")
-	}
-
-	settings := []struct {
-		key   string
-		value *string
-	}{
-		{key: "cafile", value: t.CaFile},
-		{key: "capath", value: t.CaPath},
-		{key: "certfile", value: t.CertFile},
-		{key: "keyfile", value: t.KeyFile},
-		{key: "keyfile-password", value: t.KeyFilePassword},
-	}
-
-	for _, s := range settings {
-		if derefString(s.value) != "" {
-			return errTLSDisabled(s.key)
-		}
-	}
-
-	return nil
-}
-
-// isDefaultTLSProtocols reports whether protocols is empty, the text that the
-// defaults of a file fill in, or selects the default protocols. The text is checked
-// on its own, as it does not parse back to the default: it selects TLS 1.2 only.
-// So the same text written in a file is taken for the default too, as the two
-// cannot be told apart. A value that cannot be parsed is not the default.
-func isDefaultTLSProtocols(protocols string) bool {
-	defaults := flags.NewDefaultTLSProtocolsFlag()
-	if protocols == "" || protocols == defaults.String() {
-		return true
-	}
-
-	parsed := flags.NewDefaultTLSProtocolsFlag()
-	if err := parsed.Set(protocols); err != nil {
-		return false
-	}
-
-	return parsed == defaults
-}
-
-// errTLSDisabled returns the error for the TLS setting key set while TLS is disabled.
-func errTLSDisabled(key string) error {
-	return fmt.Errorf("cluster.tls.%s requires cluster.tls.enable: true", key)
-}
-
 func defaultClusterTLS() *ClusterTLS {
 	flag := flags.NewDefaultTLSProtocolsFlag()
 
@@ -171,6 +118,9 @@ func defaultCluster() Cluster {
 	}
 }
 
+// ToAerospikeConfig converts the cluster section to the Aerospike connection
+// configuration. While TLS is disabled, the TLS settings are ignored: they are
+// neither parsed nor validated, and loadSecrets does not resolve their references.
 func (c *Cluster) ToAerospikeConfig() (*client.AerospikeConfig, error) {
 	if c == nil {
 		return nil, fmt.Errorf("cluster cannot be nil")
@@ -258,7 +208,7 @@ func (c *Cluster) applyTLS(f *flags.AerospikeFlags) error {
 	f.TLSEnable = derefBool(c.TLS.Enable)
 
 	if !f.TLSEnable {
-		return c.TLS.checkDisabled()
+		return nil
 	}
 
 	// Protocols

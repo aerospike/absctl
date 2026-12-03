@@ -16,7 +16,6 @@ package flags
 
 import (
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -38,7 +37,6 @@ const (
 	argPort           = "--port"
 	argPassword       = "--password"
 	argTLSEnable      = "--tls-enable"
-	argTLSDisabled    = argTLSEnable + "=false"
 	argTLSKeyPassword = "--tls-keyfile-password" //nolint:gosec // It is a flag name, not a hardcoded password.
 	argTLSCaFile      = "--tls-cafile"
 	argTLSCertFile    = "--tls-certfile"
@@ -46,6 +44,9 @@ const (
 	argTLSName        = "--tls-name"
 	argTLSCaPath      = "--tls-capath"
 	argTLSProtocols   = "--tls-protocols"
+	argSaTLSName      = "--sa-tls-name"
+	argSaCertFile     = "--sa-cert-file"
+	argSaKeyFile      = "--sa-key-file"
 	argKeyFile        = "--encryption-key-file"
 	argKeyEnv         = "--encryption-key-env"
 	argKeySecret      = "--encryption-key-secret"
@@ -286,6 +287,20 @@ func TestApp_PreRun_Secrets(t *testing.T) {
 			want: secretValues{CaFile: testutil.SecretPEM},
 		},
 		{
+			// As a literal TLS setting is not used while TLS is disabled, its
+			// reference is not resolved then, whatever it refers to. The TLS name
+			// is a plain string, so it keeps the reference as text.
+			name: "TLS settings with TLS disabled are not resolved",
+			give: []string{
+				argTLSCaFile, testutil.SecretRefPathMissing,
+				argTLSKeyPassword, testutil.SecretRefSourceMissing,
+				argTLSName, testutil.SecretRefPlain,
+				argTLSCaPath, testutil.SecretRefPathMissing,
+				argTLSProtocols, testutil.SecretRefPlain,
+			},
+			want: secretValues{TLSName: testutil.SecretRefPlain},
+		},
+		{
 			name: "encryption key file path",
 			give: []string{argKeyFile, testutil.SecretRefPath},
 			want: secretValues{KeyFile: fixture.ExistingFile},
@@ -485,12 +500,12 @@ func TestApp_PreRun_LiteralPasswordErrors(t *testing.T) {
 		},
 		{
 			name:    "unset environment variable with base64",
-			give:    []string{argTLSEnable, argTLSKeyPassword, "env-b64:" + unsetEnv},
+			give:    []string{argTLSKeyPassword, "env-b64:" + unsetEnv},
 			wantErr: wantSetKeyPassword + wantUnsetEnv,
 		},
 		{
 			name:    "broken base64",
-			give:    []string{argTLSEnable, argTLSKeyPassword, b64Source + testutil.SecretMarker + "!"},
+			give:    []string{argTLSKeyPassword, b64Source + testutil.SecretMarker + "!"},
 			wantErr: wantSetKeyPassword + `the "b64:" value is not valid Base64`,
 		},
 		{
@@ -548,17 +563,15 @@ func TestPasswordFlags_SetWithoutPreRun(t *testing.T) {
 	assert.Equal(t, testutil.SecretSourcePassword, f.aerospike.TLSKeyFilePass.String())
 }
 
-// TestApp_PreRun_TLSFlagsWithoutTLSEnable checks that PreRun rejects a TLS flag
-// given without --tls-enable, before any of its references is resolved: no Secret
-// Agent is configured, and the references point to nothing. A certificate or
-// password flag is rejected even when what it reads is empty.
-func TestApp_PreRun_TLSFlagsWithoutTLSEnable(t *testing.T) {
+// TestApp_PreRun_AgentTLSWithoutCA checks that PreRun rejects Secret Agent TLS
+// settings without a CA file before the agent is contacted: the reference is left
+// unresolved.
+func TestApp_PreRun_AgentTLSWithoutCA(t *testing.T) {
 	t.Parallel()
 
-	const wantRequires = " requires " + argTLSEnable
+	const wantRequiresCA = " requires --sa-ca-file"
 
-	emptyFile := filepath.Join(t.TempDir(), "empty.pem")
-	require.NoError(t, os.WriteFile(emptyFile, nil, 0o600))
+	fixture := testutil.NewSecretAgentFixture(t)
 
 	tests := []struct {
 		name    string
@@ -566,84 +579,19 @@ func TestApp_PreRun_TLSFlagsWithoutTLSEnable(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name:    "CA file",
-			give:    []string{argTLSCaFile, testutil.SecretRefPathMissing},
-			wantErr: argTLSCaFile + wantRequires,
-		},
-		{
-			name:    "CA path",
-			give:    []string{argTLSCaPath, testutil.SecretRefPathMissing},
-			wantErr: argTLSCaPath + wantRequires,
+			name:    "TLS name",
+			give:    []string{argSaTLSName, fixture.Host},
+			wantErr: argSaTLSName + wantRequiresCA,
 		},
 		{
 			name:    "cert file",
-			give:    []string{argTLSCertFile, testutil.SecretRefPathMissing},
-			wantErr: argTLSCertFile + wantRequires,
+			give:    []string{argSaCertFile, fixture.ExistingFile},
+			wantErr: argSaCertFile + wantRequiresCA,
 		},
 		{
 			name:    "key file",
-			give:    []string{argTLSKeyFile, testutil.SecretRefPathMissing},
-			wantErr: argTLSKeyFile + wantRequires,
-		},
-		{
-			name:    "key file password",
-			give:    []string{argTLSKeyPassword, testutil.SecretRefSourceMissing},
-			wantErr: argTLSKeyPassword + wantRequires,
-		},
-		{
-			name:    "TLS name",
-			give:    []string{argTLSName, testutil.SecretRefPlain},
-			wantErr: argTLSName + wantRequires,
-		},
-		{
-			name:    "protocols",
-			give:    []string{argTLSProtocols, testutil.SecretRefPlain},
-			wantErr: argTLSProtocols + wantRequires,
-		},
-		{
-			name:    "empty CA path directory",
-			give:    []string{argTLSCaPath, t.TempDir()},
-			wantErr: argTLSCaPath + wantRequires,
-		},
-		{
-			name:    "empty CA file",
-			give:    []string{argTLSCaFile, emptyFile},
-			wantErr: argTLSCaFile + wantRequires,
-		},
-		{
-			name:    "empty cert file",
-			give:    []string{argTLSCertFile, emptyFile},
-			wantErr: argTLSCertFile + wantRequires,
-		},
-		{
-			name:    "empty key file",
-			give:    []string{argTLSKeyFile, emptyFile},
-			wantErr: argTLSKeyFile + wantRequires,
-		},
-		{
-			// The source fails, which leaves the password empty, and is reported
-			// only after the references are resolved.
-			name:    "key file password from an unset variable",
-			give:    []string{argTLSKeyPassword, "env:ABSCTL_UNSET_TLS_KEY_PASSWORD"},
-			wantErr: argTLSKeyPassword + wantRequires,
-		},
-		{
-			name:    "TLS explicitly disabled",
-			give:    []string{argTLSDisabled, argTLSCaFile, testutil.SecretRefPathMissing},
-			wantErr: argTLSCaFile + wantRequires,
-		},
-		{
-			// The setting is reported, not --tls-enable, which comes first in
-			// lexical order.
-			name:    "TLS explicitly disabled before a later flag",
-			give:    []string{argTLSDisabled, argTLSProtocols, testutil.SecretRefPlain},
-			wantErr: argTLSProtocols + wantRequires,
-		},
-		{
-			// The first flag in lexical order is reported.
-			name:    "several TLS flags",
-			give:    []string{argTLSProtocols, testutil.SecretRefPlain, argTLSCaPath, testutil.SecretRefPathMissing},
-			wantErr: argTLSCaPath + wantRequires,
+			give:    []string{argSaKeyFile, fixture.ExistingFile},
+			wantErr: argSaKeyFile + wantRequiresCA,
 		},
 	}
 
@@ -652,62 +600,39 @@ func TestApp_PreRun_TLSFlagsWithoutTLSEnable(t *testing.T) {
 			t.Parallel()
 
 			cmd, f := newSecretCmd(t)
-			require.NoError(t, cmd.ParseFlags(tt.give))
+			require.NoError(t, cmd.ParseFlags(append(append(agentArgs(fixture), tt.give...),
+				argUser, testutil.SecretRefPlain)))
 
 			require.EqualError(t, f.app.PreRun(cmd, f.secretAgent.GetSecretAgent()), tt.wantErr)
+			assert.Equal(t, testutil.SecretRefPlain, f.aerospike.User)
 		})
 	}
 }
 
-// TestApp_PreRun_TLSFlagsAtDefault checks that PreRun accepts, without
-// --tls-enable, TLS flags given their default values, which set nothing, and an
-// explicit --tls-enable=false. An empty certificate flag is not among them: it
-// fails flag parsing.
-func TestApp_PreRun_TLSFlagsAtDefault(t *testing.T) {
+// TestApp_PreRun_AgentTLSOnUnixSocket checks that PreRun does not require a CA
+// file for an agent on a unix socket, which is local and takes no TLS: the TLS
+// settings reach the agent client, which fails to connect to the missing socket.
+func TestApp_PreRun_AgentTLSOnUnixSocket(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name string
-		give []string
-	}{
-		{name: "only TLS explicitly disabled", give: []string{argTLSDisabled}},
-		{name: "empty TLS name", give: []string{argTLSDisabled, argTLSName, ""}},
-		{name: "default protocols", give: []string{argTLSProtocols, "+TLSv1.2 +TLSv1.3"}},
-		{name: "default protocols in another order", give: []string{argTLSProtocols, "+TLSv1.3 +TLSv1.2"}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			cmd, f := newSecretCmd(t)
-			require.NoError(t, cmd.ParseFlags(tt.give))
-
-			require.NoError(t, f.app.PreRun(cmd, f.secretAgent.GetSecretAgent()))
-		})
-	}
-}
-
-// TestApp_PreRun_AgentTLSWithoutCA checks that PreRun rejects Secret Agent TLS
-// settings without a CA file before the agent is contacted: the reference is left
-// unresolved.
-func TestApp_PreRun_AgentTLSWithoutCA(t *testing.T) {
-	t.Parallel()
-
-	fixture := testutil.NewSecretAgentFixture(t)
+	socket := filepath.Join(t.TempDir(), "missing.sock")
 
 	cmd, f := newSecretCmd(t)
-	require.NoError(t, cmd.ParseFlags(append(agentArgs(fixture),
-		"--sa-tls-name", fixture.Host, argUser, testutil.SecretRefPlain)))
+	require.NoError(t, cmd.ParseFlags([]string{
+		"--sa-connection-type", "unix", "--sa-address", socket,
+		argSaTLSName, "agent.example.com", argUser, testutil.SecretRefPlain,
+	}))
 
-	require.EqualError(t, f.app.PreRun(cmd, f.secretAgent.GetSecretAgent()),
-		"secret agent --sa-tls-name (secret-agent.tls-name) requires --sa-ca-file (secret-agent.ca-file)")
-	assert.Equal(t, testutil.SecretRefPlain, f.aerospike.User)
+	err := f.app.PreRun(cmd, f.secretAgent.GetSecretAgent())
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "--sa-ca-file")
 }
 
 // TestTLSEnableAloneUsesTLS pins that --tls-enable without any other TLS flag gives
 // the Aerospike client a TLS configuration, verified against the system roots,
-// instead of a nil one, which means plaintext.
+// instead of a nil one, which means plaintext. It tests the behavior of
+// tools-common-go (fixed in v0.5.1), not a check of absctl: it guards against a
+// regression when that dependency is upgraded.
 func TestTLSEnableAloneUsesTLS(t *testing.T) {
 	t.Parallel()
 

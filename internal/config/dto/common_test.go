@@ -402,100 +402,11 @@ func TestCluster_ToModelClientPolicy(t *testing.T) {
 	})
 }
 
-// TestCluster_ApplyTLSDisabled checks that a TLS setting is rejected while TLS is
-// disabled, explicitly or by default, instead of being ignored. The default
-// protocols, in any spelling, do not count as set.
-func TestCluster_ApplyTLSDisabled(t *testing.T) {
-	t.Parallel()
-
-	const (
-		pemPath       = "/path/to/file.pem"
-		wantRequires  = " requires cluster.tls.enable: true"
-		wantProtocols = "cluster.tls.protocols" + wantRequires
-	)
-
-	tests := []struct {
-		name    string
-		give    ClusterTLS
-		wantErr string
-	}{
-		{name: "no settings"},
-		{name: "empty settings", give: ClusterTLS{CaFile: new(""), KeyFilePassword: new("")}},
-		{name: "default protocols", give: *defaultClusterTLS()},
-		{
-			// The text that the defaults fill in selects TLS 1.2 only, but cannot be
-			// told apart from the same text written in a file.
-			name: "defaults' protocols text written in a file",
-			give: ClusterTLS{Protocols: new("+TLSv1.2")},
-		},
-		{name: "default protocols spelled out", give: ClusterTLS{Protocols: new("+TLSv1.2 +TLSv1.3")}},
-		{name: "default protocols in another order", give: ClusterTLS{Protocols: new("+TLSv1.3 +TLSv1.2")}},
-		{name: "default protocols by exclusion", give: ClusterTLS{Protocols: new("all -TLSv1 -TLSv1.1")}},
-		{
-			name:    "protocols",
-			give:    ClusterTLS{Protocols: new("TLSv1.3")},
-			wantErr: wantProtocols,
-		},
-		{
-			name:    "protocols that cannot be parsed",
-			give:    ClusterTLS{Protocols: new("TLSv9")},
-			wantErr: wantProtocols,
-		},
-		{
-			name:    "CA file",
-			give:    ClusterTLS{CaFile: new(pemPath)},
-			wantErr: pathCaFile + wantRequires,
-		},
-		{
-			name:    "CA path",
-			give:    ClusterTLS{CaPath: new("/path/to")},
-			wantErr: "cluster.tls.capath" + wantRequires,
-		},
-		{
-			name:    "cert file",
-			give:    ClusterTLS{CertFile: new(pemPath)},
-			wantErr: "cluster.tls.certfile" + wantRequires,
-		},
-		{
-			name:    "key file",
-			give:    ClusterTLS{KeyFile: new(pemPath)},
-			wantErr: "cluster.tls.keyfile" + wantRequires,
-		},
-		{
-			name:    "key file password",
-			give:    ClusterTLS{KeyFilePassword: new("env:ABSCTL_TLS_KEY_PASSWORD")},
-			wantErr: "cluster.tls.keyfile-password" + wantRequires,
-		},
-		{
-			name:    "TLS explicitly disabled",
-			give:    ClusterTLS{Enable: new(false), CaFile: new(pemPath)},
-			wantErr: pathCaFile + wantRequires,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			c := &Cluster{TLS: &tt.give}
-
-			cfg, err := c.ToAerospikeConfig()
-			if tt.wantErr != "" {
-				require.EqualError(t, err, tt.wantErr)
-				assert.Nil(t, cfg)
-
-				return
-			}
-
-			require.NoError(t, err)
-			assert.Nil(t, cfg.TLS)
-		})
-	}
-}
-
 // TestCluster_TLSEnableAloneUsesTLS pins that enable: true without any other TLS
 // setting gives the Aerospike client a TLS configuration, verified against the
-// system roots, instead of a nil one, which means plaintext.
+// system roots, instead of a nil one, which means plaintext. It tests the behavior
+// of tools-common-go (fixed in v0.5.1), not a check of absctl: it guards against a
+// regression when that dependency is upgraded.
 func TestCluster_TLSEnableAloneUsesTLS(t *testing.T) {
 	t.Parallel()
 
