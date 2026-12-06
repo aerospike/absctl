@@ -222,17 +222,20 @@ func derefOrZero[T any](p *T) T {
 }
 
 // checkBackupsChain checks that backups, in the order of the restore, form one chain:
-// the first one is a full backup, and every backup selected the same records, which the
-// scope of its manifest identifies. A manifest that does not say what type or scope its
-// backup has, as one written by an older server, is left for the cluster to check.
+// when there are several of them, the first one is a full backup, and every backup
+// selected the same records, which the scope of its manifest identifies. A single backup
+// may be of any type: the type follows from the modified-after and modified-before bounds
+// alone, and a backup with a bound is not necessarily an increment of another one. A
+// manifest that does not say what type or scope its backup has, as one written by an
+// older server, is left for the cluster to check.
 func checkBackupsChain(backups []servermodels.Metadata) error {
-	if len(backups) == 0 {
+	if len(backups) < 2 {
 		return nil
 	}
 
 	first := backups[0]
 	if first.BackupType != "" && first.BackupType != servermodels.BackupTypeFull {
-		return fmt.Errorf("%w: backup %s is %q, the first backup of a restore must be %s",
+		return fmt.Errorf("%w: backup %s is %q, the first backup of a chain must be %s",
 			errBackupChain, first.BackupID, first.BackupType, servermodels.BackupTypeFull)
 	}
 

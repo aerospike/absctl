@@ -377,52 +377,148 @@ func TestNewService(t *testing.T) {
 }
 
 // TestServiceMethodsRequireTheirSection pins down that every command of the service
-// refuses to run, rather than panics, when the configuration the service was built with
-// lacks the section of that command, before the cluster or the storage is reached.
+// refuses to run, instead of panicking, when the configuration the service was built
+// with lacks the section of that command.
 func TestServiceMethodsRequireTheirSection(t *testing.T) {
 	t.Parallel()
 
-	methods := []struct {
-		name string
-		call func(s *Service, ctx context.Context) error
-	}{
-		{name: "StartBackup", call: (*Service).StartBackup},
-		{name: "ListBackups", call: (*Service).ListBackups},
-		{name: "BackupValidate", call: (*Service).BackupValidate},
-		{name: "BackupProgress", call: (*Service).BackupProgress},
-		{name: "AbortBackup", call: (*Service).AbortBackup},
-		{name: "StartRestore", call: (*Service).StartRestore},
-		{name: "RestoreProgress", call: (*Service).RestoreProgress},
-		{name: "AbortRestore", call: (*Service).AbortRestore},
-		{name: "OpenRestore", call: (*Service).OpenRestore},
-		{name: "ClearRestoreStorage", call: (*Service).ClearRestoreStorage},
+	// fullBackupCfg and fullRestoreCfg return configurations with every command section
+	// set, from which a case removes the section of the command it runs.
+	fullBackupCfg := func() *config.ServerBackupServiceConfig {
+		return &config.ServerBackupServiceConfig{
+			Start:      &models.ServerBackup{},
+			List:       &models.ServerBackupList{},
+			Validation: &models.ServerBackupValidate{},
+			Progress:   &models.ServerBackupProgress{},
+			Abort:      &models.ServerBackupAbort{},
+		}
+	}
+	fullRestoreCfg := func() *config.ServerRestoreServiceConfig {
+		return &config.ServerRestoreServiceConfig{
+			Start:        &models.ServerRestore{},
+			Progress:     &models.ServerRestoreProgress{},
+			Abort:        &models.ServerRestoreAbort{},
+			Open:         &models.ServerRestoreOpen{},
+			ClearStorage: &models.ServerRestoreClearStorage{},
+		}
 	}
 
-	// Each command is run on a backup service and on a restore service, both built with
-	// no command section, so the commands of the other kind meet a nil configuration.
-	services := []struct {
+	// Each method removes its own section from a configuration of its kind: exactly one
+	// of unsetBackup and unsetRestore is set.
+	methods := []struct {
+		name         string
+		call         func(s *Service, ctx context.Context) error
+		unsetBackup  func(c *config.ServerBackupServiceConfig)
+		unsetRestore func(c *config.ServerRestoreServiceConfig)
+	}{
+		{
+			name:        "StartBackup",
+			call:        (*Service).StartBackup,
+			unsetBackup: func(c *config.ServerBackupServiceConfig) { c.Start = nil },
+		},
+		{
+			name:        "ListBackups",
+			call:        (*Service).ListBackups,
+			unsetBackup: func(c *config.ServerBackupServiceConfig) { c.List = nil },
+		},
+		{
+			name:        "BackupValidate",
+			call:        (*Service).BackupValidate,
+			unsetBackup: func(c *config.ServerBackupServiceConfig) { c.Validation = nil },
+		},
+		{
+			name:        "BackupProgress",
+			call:        (*Service).BackupProgress,
+			unsetBackup: func(c *config.ServerBackupServiceConfig) { c.Progress = nil },
+		},
+		{
+			name:        "AbortBackup",
+			call:        (*Service).AbortBackup,
+			unsetBackup: func(c *config.ServerBackupServiceConfig) { c.Abort = nil },
+		},
+		{
+			name:         "StartRestore",
+			call:         (*Service).StartRestore,
+			unsetRestore: func(c *config.ServerRestoreServiceConfig) { c.Start = nil },
+		},
+		{
+			name:         "RestoreProgress",
+			call:         (*Service).RestoreProgress,
+			unsetRestore: func(c *config.ServerRestoreServiceConfig) { c.Progress = nil },
+		},
+		{
+			name:         "AbortRestore",
+			call:         (*Service).AbortRestore,
+			unsetRestore: func(c *config.ServerRestoreServiceConfig) { c.Abort = nil },
+		},
+		{
+			name:         "OpenRestore",
+			call:         (*Service).OpenRestore,
+			unsetRestore: func(c *config.ServerRestoreServiceConfig) { c.Open = nil },
+		},
+		{
+			name:         "ClearRestoreStorage",
+			call:         (*Service).ClearRestoreStorage,
+			unsetRestore: func(c *config.ServerRestoreServiceConfig) { c.ClearStorage = nil },
+		},
+	}
+
+	requireCommandConfigErr := func(
+		t *testing.T,
+		call func(s *Service, ctx context.Context) error,
+		backupCfg *config.ServerBackupServiceConfig,
+		restoreCfg *config.ServerRestoreServiceConfig,
+	) {
+		t.Helper()
+
+		s, err := NewService(backupCfg, restoreCfg, slog.New(slog.DiscardHandler))
+		require.NoError(t, err)
+
+		var callErr error
+
+		require.NotPanics(t, func() { callErr = call(s, t.Context()) })
+		require.ErrorIs(t, callErr, errCommandConfig)
+	}
+
+	// Each command is run on services of both kinds built with no command section, so
+	// the commands of the other kind meet a nil configuration too.
+	emptyServices := []struct {
 		name       string
 		backupCfg  *config.ServerBackupServiceConfig
 		restoreCfg *config.ServerRestoreServiceConfig
 	}{
-		{name: "backup service", backupCfg: &config.ServerBackupServiceConfig{}},
-		{name: "restore service", restoreCfg: &config.ServerRestoreServiceConfig{}},
+		{name: "empty backup service", backupCfg: &config.ServerBackupServiceConfig{}},
+		{name: "empty restore service", restoreCfg: &config.ServerRestoreServiceConfig{}},
 	}
 
-	for _, svc := range services {
+	for _, svc := range emptyServices {
 		for _, m := range methods {
 			t.Run(svc.name+"/"+m.name, func(t *testing.T) {
 				t.Parallel()
 
-				s, err := NewService(svc.backupCfg, svc.restoreCfg, slog.New(slog.DiscardHandler))
-				require.NoError(t, err)
-
-				var callErr error
-
-				require.NotPanics(t, func() { callErr = m.call(s, t.Context()) })
-				require.ErrorIs(t, callErr, errCommandConfig)
+				requireCommandConfigErr(t, m.call, svc.backupCfg, svc.restoreCfg)
 			})
 		}
+	}
+
+	// Each command is also run on a service of its own kind that lacks its section only,
+	// so that a command which checks a section other than its own is found.
+	for _, m := range methods {
+		t.Run("service lacking only its section/"+m.name, func(t *testing.T) {
+			t.Parallel()
+
+			if m.unsetBackup != nil {
+				cfg := fullBackupCfg()
+				m.unsetBackup(cfg)
+				requireCommandConfigErr(t, m.call, cfg, nil)
+
+				return
+			}
+
+			cfg := fullRestoreCfg()
+			m.unsetRestore(cfg)
+			requireCommandConfigErr(t, m.call, nil, cfg)
+		})
 	}
 }
 

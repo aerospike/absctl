@@ -733,8 +733,9 @@ func TestServiceCheckRestoreBackupsExist(t *testing.T) {
 
 // TestServiceCheckRestoreBackupsChain pins down that the manifests of the backups of a
 // restore are not taken at their word: each one must name the backup it is read for, the
-// first backup must be full, and the backups must share one scope. A manifest that leaves
-// out its type or scope, as an older server writes it, is left for the cluster to check.
+// first backup of a chain must be full, and the backups must share one scope. A single
+// backup may be of any type. A manifest that leaves out its type or scope, as an older
+// server writes it, is left for the cluster to check.
 func TestServiceCheckRestoreBackupsChain(t *testing.T) {
 	t.Parallel()
 
@@ -764,9 +765,18 @@ func TestServiceCheckRestoreBackupsChain(t *testing.T) {
 		// restore, in its order.
 		giveFirst  servermodels.Metadata
 		giveSecond servermodels.Metadata
-		wantErr    error
-		wantErrMsg string
+		// giveFirstOnly restores the first backup alone, so giveSecond is not read.
+		giveFirstOnly bool
+		wantErr       error
+		wantErrMsg    string
 	}{
+		{
+			// The type follows from the modified bounds alone, so a single backup with a
+			// bound is not necessarily an increment of another one.
+			name:          "single incremental backup",
+			giveFirst:     manifest(testRequestBackupID, servermodels.BackupTypeIncremental, testScope),
+			giveFirstOnly: true,
+		},
 		{
 			name:       "full backup and incremental backup of one scope",
 			giveFirst:  manifest(testRequestBackupID, servermodels.BackupTypeFull, testScope),
@@ -828,6 +838,11 @@ func TestServiceCheckRestoreBackupsChain(t *testing.T) {
 			secondManifest, err := json.Marshal(tt.giveSecond)
 			require.NoError(t, err)
 
+			backupIDs, wantLen := testRequestBackupIDs, 2
+			if tt.giveFirstOnly {
+				backupIDs, wantLen = testRequestBackupID, 1
+			}
+
 			client := &fakeManifestS3{manifestsByKey: map[string][]byte{
 				testRequestBackupID + testManifestSuffix:  firstManifest,
 				testRequestBackupID2 + testManifestSuffix: secondManifest,
@@ -836,7 +851,7 @@ func TestServiceCheckRestoreBackupsChain(t *testing.T) {
 				logger: slog.New(slog.DiscardHandler),
 				restoreCfg: &config.ServerRestoreServiceConfig{
 					Start: &models.ServerRestore{
-						BackupIDs: testRequestBackupIDs,
+						BackupIDs: backupIDs,
 						Policy:    string(infomodels.RestorePolicyStrict),
 					},
 					AwsS3: testRequestS3(),
@@ -853,7 +868,7 @@ func TestServiceCheckRestoreBackupsChain(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			assert.Len(t, backups, 2)
+			assert.Len(t, backups, wantLen)
 		})
 	}
 }
