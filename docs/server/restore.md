@@ -625,7 +625,7 @@ cluster:
     # Set the TLS protocol selection criteria. This format is the same
     # as Apache's SSLProtocol documented at
     # https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol
-    protocols: +TLSv1.2
+    protocols: +TLSv1.2 +TLSv1.3
     # The CA used when connecting to Aerospike.
     cafile: ""
     # A path containing CAs for connecting to Aerospike.
@@ -685,19 +685,26 @@ restore:
   policy: strict
   # Restore all replicas. If false, only the master is restored and
   # the other replicas are filled by migrations.
+  # Server default: true.
   hydrate-replica: null
   # Maximum number of concurrent writes, up to 100000.
+  # Server default: 200.
   max-inflight: null
   # Base delay before a retry (in ms). 0 retries without a delay.
+  # Server default: 1000.
   retry-base-interval: null
   # Backoff multiplier of the retry delay. Must be at least 1.0.
+  # Server default: 1.
   retry-multiplier: null
   # Number of retries per record after its first failed write.
   # 0 disables retries.
+  # Server default: 5.
   retry-max-attempts: null
   # Continue the restore on errors of individual records.
+  # Server default: false.
   ignore-record-error: null
   # Create secondary indexes and UDFs after the records instead of before.
+  # Server default: false.
   apply-metadata-last: null
 progress:
   # The namespace the restore writes into.

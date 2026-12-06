@@ -27,8 +27,8 @@ import (
 // Secret agent references (secrets:resource:key) in the YAML are resolved before conversion.
 // Returns an error on failure.
 func DecodeBackupServiceConfig(ctx context.Context, filename string) (*BackupServiceConfig, error) {
-	backupDto := dto.DefaultBackup()
-	if err := decodeFromFile(filename, backupDto); err != nil {
+	backupDto, err := decodeWithDefaults(filename, dto.DefaultBackup)
+	if err != nil {
 		return nil, err
 	}
 
@@ -83,8 +83,8 @@ func dtoToBackupServiceConfig(dtoBackup *dto.Backup) (*BackupServiceConfig, erro
 // Secret agent references (secrets:resource:key) in the YAML are resolved before conversion.
 // Returns an error on failure.
 func DecodeRestoreServiceConfig(ctx context.Context, filename string) (*RestoreServiceConfig, error) {
-	restoreDto := dto.DefaultRestore()
-	if err := decodeFromFile(filename, restoreDto); err != nil {
+	restoreDto, err := decodeWithDefaults(filename, dto.DefaultRestore)
+	if err != nil {
 		return nil, err
 	}
 
@@ -154,8 +154,8 @@ const (
 func DecodeServerBackupServiceConfig(
 	ctx context.Context, filename string, command ServerBackupCommand,
 ) (*ServerBackupServiceConfig, error) {
-	backupDto := dto.DefaultServerBackup()
-	if err := decodeFromFile(filename, backupDto); err != nil {
+	backupDto, err := decodeWithDefaults(filename, dto.DefaultServerBackup)
+	if err != nil {
 		return nil, err
 	}
 
@@ -235,8 +235,8 @@ const (
 func DecodeServerRestoreServiceConfig(
 	ctx context.Context, filename string, command ServerRestoreCommand,
 ) (*ServerRestoreServiceConfig, error) {
-	restoreDto := dto.DefaultServerRestore()
-	if err := decodeFromFile(filename, restoreDto); err != nil {
+	restoreDto, err := decodeWithDefaults(filename, dto.DefaultServerRestore)
+	if err != nil {
 		return nil, err
 	}
 
@@ -291,6 +291,19 @@ func dtoToServerRestoreServiceConfig(
 	default:
 		return nil, fmt.Errorf("unknown snapshot-restore command %d", command)
 	}
+
+	return cfg, nil
+}
+
+// decodeWithDefaults decodes the YAML file onto the DTO returned by newDefault, then
+// restores the defaults of the keys set to null in the file, see dto.FillDefaults.
+func decodeWithDefaults[T any](filename string, newDefault func() *T) (*T, error) {
+	cfg := newDefault()
+	if err := decodeFromFile(filename, cfg); err != nil {
+		return nil, err
+	}
+
+	dto.FillDefaults(cfg, newDefault())
 
 	return cfg, nil
 }

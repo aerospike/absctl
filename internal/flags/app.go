@@ -32,6 +32,9 @@ const (
 	FlagVersion = "version"
 	// FlagHelp is the name of the flag that prints help.
 	FlagHelp = "help"
+	// FlagNice is the name of the deprecated flag that sets the storage bandwidth,
+	// replaced by --bandwidth.
+	FlagNice = "nice"
 )
 
 const (

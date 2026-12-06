@@ -35,7 +35,6 @@ import (
 	"github.com/aerospike/absctl/internal/cli/server"
 	"github.com/aerospike/absctl/internal/config/dto"
 	"github.com/aerospike/absctl/internal/flags"
-	asFlags "github.com/aerospike/tools-common-go/flags"
 	"github.com/spf13/pflag"
 	"gopkg.in/yaml.v3"
 )
@@ -57,6 +56,9 @@ const (
 	opBackup  = "backup"
 	opRestore = "restore"
 
+	// nullTag is the YAML tag of a null value.
+	nullTag = "!!null"
+
 	// serverConfigSchemaIntro is the paragraph printed above the generated
 	// snapshot-backup / snapshot-restore YAML schema.
 	serverConfigSchemaIntro = "\nA single file describes the whole `absctl snapshot-%s` command tree. " +
@@ -66,15 +68,10 @@ const (
 		"```bash\nabsctl snapshot-%s start --config cfg.yaml\n```\n\n"
 )
 
-// docSection binds a markdown section, its flag set, and its YAML mapping logic together.
+// docSection binds a markdown section to the flags it lists and their YAML mapping.
 type docSection struct {
-	TextContent string         // Markdown text/header to print before flags
-	FS          *pflag.FlagSet // Flags to print (if nil, just prints text)
-	YAMLPrefix  string         // Base prefix for YAML paths
-	// FlagToYAMLPath maps a flag to its full YAML dot-path.
-	// If nil, defaults to YAMLPrefix + "." + flag.Name.
-	// If it returns an empty string, the flag is skipped in YAML.
-	FlagToYAMLPath func(prefix string, f *pflag.Flag) string
+	TextContent string           // Markdown text/header to print before flags
+	Flags       *dto.FlagSection // Flags to print and annotate the YAML with (if nil, just prints text)
 }
 
 func main() {
@@ -236,268 +233,98 @@ func generateHelpSectionsContent(sections []server.HelpSection) string {
 	return sb.String()
 }
 
-// buildSections constructs all FlagSets and associates them with their markdown headers and YAML mappings.
+// buildSections associates the flag sections of a scan command with their markdown
+// headers. The flag sets and their YAML mapping come from dto.ScanFlagSections.
 func buildSections(operation string, opID flags.Operation) []docSection {
-	var sections []docSection
-
-	// 1. Usage Text
 	usageText := flags.SectionTextUsageRestore
 	if operation == opBackup {
 		usageText = flags.SectionTextUsageBackup
 	}
-	sections = append(sections, docSection{TextContent: usageText})
 
-	// 2. App Flags
-	sections = append(sections, docSection{
-		TextContent: flags.SectionTextGeneral,
-		FS:          flags.NewApp().NewFlagSet(),
-		YAMLPrefix:  "app",
-		FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
-			if f.Name == "config" || f.Name == "help" {
-				return ""
-			}
-			return prefix + "." + f.Name
-		},
-	})
+	flagSections := dto.ScanFlagSections(opID)
 
-	// 3. Aerospike Client Flags
-	aeroFlags := asFlags.NewDefaultAerospikeFlags()
-	aeroFS := aeroFlags.NewFlagSet(asFlags.DefaultWrapHelpString)
-	flags.PrepareAerospikeFlags(aeroFS)
-	sections = append(sections, docSection{
-		TextContent: flags.SectionTextAerospike,
-		FS:          aeroFS,
-		YAMLPrefix:  "cluster",
-		FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
-			if f.Name == "host" || f.Name == "port" {
-				return "" // handled by cluster.seeds
-			}
-			if strings.HasPrefix(f.Name, "tls-") {
-				return prefix + ".tls." + strings.TrimPrefix(f.Name, "tls-")
-			}
-			return prefix + "." + f.Name
-		},
-	})
-
-	// 4. Client Policy Flags (Appended under Aerospike, no new text content)
-	sections = append(sections, docSection{
-		FS:         flags.NewClientPolicy().NewFlagSet(),
-		YAMLPrefix: "cluster",
-	})
-
-	// 5. Common & Specific Operation Flags
-	var commonFS, specificFS *pflag.FlagSet
-	opText := flags.SectionTextRestore
-	if operation == opBackup {
-		opText = flags.SectionTextBackup
-		b := flags.NewBackup()
-		c := flags.NewCommon(&b.Common, flags.OperationBackup)
-		commonFS, specificFS = c.NewFlagSet(), b.NewFlagSet()
-	} else {
-		r := flags.NewRestore()
-		c := flags.NewCommon(&r.Common, flags.OperationRestore)
-		commonFS, specificFS = c.NewFlagSet(), r.NewFlagSet()
+	flagSets := make(map[dto.FlagSectionKind]*pflag.FlagSet, len(flagSections))
+	for i := range flagSections {
+		flagSets[flagSections[i].Kind] = flagSections[i].FlagSet
 	}
 
-	if f := commonFS.Lookup("nice"); f != nil {
+	if f := flagSets[dto.FlagSectionCommon].Lookup(flags.FlagNice); f != nil {
 		f.Deprecated = "use --bandwidth instead"
 		f.Hidden = false
 	}
 
-	sections = append(sections, docSection{
-		TextContent: opText,
-		FS:          commonFS,
-		YAMLPrefix:  operation,
-		FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
-			if f.Name == "nice" {
-				return ""
-			}
-			return prefix + "." + f.Name
-		},
-	})
-	sections = append(sections, docSection{
-		FS:         specificFS,
-		YAMLPrefix: operation,
-	})
+	sections := make([]docSection, 0, len(flagSections)+1)
+	sections = append(sections, docSection{TextContent: usageText})
 
-	// 6. Compression Flags
-	sections = append(sections, docSection{
-		TextContent: flags.SectionTextCompression,
-		FS:          flags.NewCompression(opID).NewFlagSet(),
-		YAMLPrefix:  "compression",
-		FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
-			if f.Name == "compress" || f.Name == "compression-level" {
-				return prefix + "." + strings.TrimPrefix(f.Name, "compression-")
-			}
-			return ""
-		},
-	})
-
-	// 7. Encryption Flags
-	encryptionFS := flags.NewEncryption(opID).NewFlagSet()
-	sections = append(sections, docSection{
-		TextContent: flags.SectionTextEncryption,
-		FS:          encryptionFS,
-		YAMLPrefix:  "encryption",
-		FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
-			if f.Name == "encrypt" {
-				return "encryption.encrypt"
-			}
-			return prefix + "." + strings.TrimPrefix(f.Name, "encryption-")
-		},
-	})
-
-	// The storage flag sets are created before the Secret Agent section, which
-	// refers to them.
-	awsFS := flags.NewAwsS3(opID).NewFlagSet()
-	gcpFS := flags.NewGcpStorage(opID).NewFlagSet()
-	azureFS := flags.NewAzureBlob(opID).NewFlagSet()
-
-	// 8. Secret Agent Flags
-	sections = append(sections, docSection{
-		TextContent: flags.SecretAgentSection{
-			Command: operation,
-			Listed:  []*pflag.FlagSet{aeroFS, encryptionFS},
-			Storage: []*pflag.FlagSet{awsFS, gcpFS, azureFS},
-		}.Text(),
-		FS:          flags.NewSecretAgent().NewFlagSet(),
-		YAMLPrefix:  "secret-agent",
-		FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
-			return prefix + "." + strings.TrimPrefix(f.Name, "sa-")
-		},
-	})
-
-	// 9. Local Disk Flags (Backup only)
-	if operation == opBackup {
+	for i := range flagSections {
 		sections = append(sections, docSection{
-			TextContent: flags.SectionTextLocal,
-			FS:          flags.NewLocal(opID).NewFlagSet(),
-			YAMLPrefix:  "local.disk",
-			FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
-				return prefix + "." + strings.TrimPrefix(f.Name, "local-")
-			},
+			TextContent: scanSectionText(operation, flagSections[i].Kind, flagSets),
+			Flags:       &flagSections[i],
 		})
 	}
-
-	// 10. AWS S3 Flags
-	sections = append(sections, docSection{
-		TextContent: flags.WithSecretFlags(flags.SectionTextAWS, awsFS),
-		FS:          awsFS,
-		YAMLPrefix:  "aws.s3",
-		FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
-			return prefix + "." + strings.TrimPrefix(f.Name, "s3-")
-		},
-	})
-
-	// 11. GCP Storage Flags
-	sections = append(sections, docSection{
-		TextContent: flags.WithSecretFlags(flags.SectionTextGCP, gcpFS),
-		FS:          gcpFS,
-		YAMLPrefix:  "gcp.storage",
-		FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
-			return prefix + "." + strings.TrimPrefix(f.Name, "gcp-")
-		},
-	})
-
-	// 12. Azure Blob Flags
-	sections = append(sections, docSection{
-		TextContent: flags.WithSecretFlags(flags.SectionTextAzure, azureFS),
-		FS:          azureFS,
-		YAMLPrefix:  "azure.blob",
-		FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
-			return prefix + "." + strings.TrimPrefix(f.Name, "azure-")
-		},
-	})
 
 	return sections
 }
 
-// buildServerSections associates the snapshot-backup / snapshot-restore flag
-// sets with their YAML paths so the generated schema carries the same
-// descriptions as the flags. Only the FS and YAML mapping matter here: the
-// markdown flag listing comes from the per-subcommand help sections.
-func buildServerSections(operation string) []docSection {
-	sections := []docSection{
-		// App flags.
-		{
-			FS:         flags.NewApp().NewFlagSet(),
-			YAMLPrefix: "app",
-			FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
-				if f.Name == "config" || f.Name == "help" {
-					return ""
-				}
-				return prefix + "." + f.Name
+// scanSectionText returns the markdown header printed before the flags of a scan
+// command section of the given kind, or an empty string when those flags continue the
+// previous section. Each kind occurs once in a scan command, so flagSets is keyed by
+// kind.
+func scanSectionText(
+	operation string, kind dto.FlagSectionKind, flagSets map[dto.FlagSectionKind]*pflag.FlagSet,
+) string {
+	switch kind {
+	case dto.FlagSectionApp:
+		return flags.SectionTextGeneral
+	case dto.FlagSectionCluster:
+		return flags.SectionTextAerospike
+	case dto.FlagSectionCommon:
+		if operation == opBackup {
+			return flags.SectionTextBackup
+		}
+
+		return flags.SectionTextRestore
+	case dto.FlagSectionCompression:
+		return flags.SectionTextCompression
+	case dto.FlagSectionEncryption:
+		return flags.SectionTextEncryption
+	case dto.FlagSectionSecretAgent:
+		return flags.SecretAgentSection{
+			Command: operation,
+			Listed:  []*pflag.FlagSet{flagSets[dto.FlagSectionCluster], flagSets[dto.FlagSectionEncryption]},
+			Storage: []*pflag.FlagSet{
+				flagSets[dto.FlagSectionAwsS3],
+				flagSets[dto.FlagSectionGcpStorage],
+				flagSets[dto.FlagSectionAzureBlob],
 			},
-		},
+		}.Text()
+	case dto.FlagSectionLocal:
+		return flags.SectionTextLocal
+	case dto.FlagSectionAwsS3:
+		return flags.WithSecretFlags(flags.SectionTextAWS, flagSets[dto.FlagSectionAwsS3])
+	case dto.FlagSectionGcpStorage:
+		return flags.WithSecretFlags(flags.SectionTextGCP, flagSets[dto.FlagSectionGcpStorage])
+	case dto.FlagSectionAzureBlob:
+		return flags.WithSecretFlags(flags.SectionTextAzure, flagSets[dto.FlagSectionAzureBlob])
+	default:
+		return ""
 	}
+}
 
-	// Aerospike client flags.
-	aeroFS := asFlags.NewDefaultAerospikeFlags().NewFlagSet(asFlags.DefaultWrapHelpString)
-	flags.PrepareAerospikeFlags(aeroFS)
-	sections = append(sections, docSection{
-		FS:         aeroFS,
-		YAMLPrefix: "cluster",
-		FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
-			if f.Name == "host" || f.Name == "port" {
-				return "" // handled by cluster.seeds
-			}
-			if strings.HasPrefix(f.Name, "tls-") {
-				return prefix + ".tls." + strings.TrimPrefix(f.Name, "tls-")
-			}
-			return prefix + "." + f.Name
-		},
-	})
-
-	// Client policy flags.
-	sections = append(sections, docSection{
-		FS:         flags.NewClientPolicy().NewFlagSet(),
-		YAMLPrefix: "cluster",
-	})
-
-	// One section per subcommand, keyed by the subcommand name.
+// buildServerSections returns the snapshot-backup / snapshot-restore flag sections,
+// so the generated schema carries the same descriptions as the flags. Only the
+// flags and their YAML mapping matter here: the markdown flag listing comes from the
+// per-subcommand help sections.
+func buildServerSections(operation string) []docSection {
+	flagSections := dto.ServerRestoreFlagSections()
 	if operation == opBackup {
-		sections = append(sections,
-			docSection{FS: flags.NewServerBackup().NewFlagSet(), YAMLPrefix: "backup"},
-			docSection{FS: flags.NewServerBackupList().NewFlagSet(), YAMLPrefix: "list"},
-			docSection{FS: flags.NewServerBackupValidate().NewFlagSet(), YAMLPrefix: "validate"},
-			docSection{FS: flags.NewServerBackupProgress().NewFlagSet(), YAMLPrefix: "progress"},
-			docSection{FS: flags.NewServerBackupAbort().NewFlagSet(), YAMLPrefix: "abort"},
-		)
-	} else {
-		sections = append(sections,
-			docSection{FS: flags.NewServerRestore().NewFlagSet(), YAMLPrefix: "restore"},
-			docSection{FS: flags.NewServerRestoreProgress().NewFlagSet(), YAMLPrefix: "progress"},
-			docSection{FS: flags.NewServerRestoreAbort().NewFlagSet(), YAMLPrefix: "abort"},
-			docSection{FS: flags.NewServerRestoreOpen().NewFlagSet(), YAMLPrefix: "open"},
-			docSection{FS: flags.NewServerRestoreClearStorage().NewFlagSet(), YAMLPrefix: "clear-storage"},
-		)
+		flagSections = dto.ServerBackupFlagSections()
 	}
 
-	// Secret agent flags.
-	sections = append(sections, docSection{
-		FS:         flags.NewSecretAgent().NewFlagSet(),
-		YAMLPrefix: "secret-agent",
-		FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
-			return prefix + "." + strings.TrimPrefix(f.Name, "sa-")
-		},
-	})
-
-	// Object storage flags. The server transfers the data itself, so this is
-	// the reduced S3 flag set, not the full client-side one. The backup schema
-	// holds the flags of every snapshot-backup subcommand.
-	s3FlagSet := flags.NewSnapshotS3(flags.SnapshotS3ModeRestoreStart).NewFlagSet()
-	if operation == opBackup {
-		s3FlagSet = flags.NewSnapshotS3(flags.SnapshotS3ModeBackupStart).NewFlagSet()
-		s3FlagSet.AddFlagSet(flags.NewSnapshotS3(flags.SnapshotS3ModeReader).NewFlagSet())
+	sections := make([]docSection, 0, len(flagSections))
+	for i := range flagSections {
+		sections = append(sections, docSection{Flags: &flagSections[i]})
 	}
-
-	sections = append(sections, docSection{
-		FS:         s3FlagSet,
-		YAMLPrefix: "aws.s3",
-		FlagToYAMLPath: func(prefix string, f *pflag.Flag) string {
-			return prefix + "." + strings.TrimPrefix(f.Name, "s3-")
-		},
-	})
 
 	return sections
 }
@@ -516,7 +343,7 @@ func generateServerYAMLContent(operation string) (string, error) {
 		return "", fmt.Errorf("unknown server operation %q", operation)
 	}
 
-	return encodeAnnotatedYAML(exampleDTO, buildServerSections(operation))
+	return encodeAnnotatedYAML(exampleDTO, buildServerSections(operation), true /* serverDefaults */)
 }
 
 // serverBackupExampleDTO returns a ServerBackup DTO populated with example values.
@@ -605,8 +432,8 @@ func generateFlagsContent(sections []docSection) string {
 			sb.WriteString(sec.TextContent)
 			sb.WriteString("\n")
 		}
-		if sec.FS != nil {
-			sb.WriteString(fsStr(sec.FS))
+		if sec.Flags != nil {
+			sb.WriteString(fsStr(sec.Flags.FlagSet))
 		}
 	}
 
@@ -665,20 +492,25 @@ func generateYAMLContent(operation string, sections []docSection) (string, error
 		exampleDTO = backupExampleDTO()
 	case opRestore:
 		exampleDTO = restoreExampleDTO()
+	default:
+		return "", fmt.Errorf("unknown scan operation %q", operation)
 	}
 
-	return encodeAnnotatedYAML(exampleDTO, sections)
+	// A scan setting is applied by absctl itself, so the schema names no server default.
+	return encodeAnnotatedYAML(exampleDTO, sections, false /* serverDefaults */)
 }
 
 // encodeAnnotatedYAML encodes an example DTO to YAML and annotates each key
-// with the usage text of the flag it mirrors.
-func encodeAnnotatedYAML(exampleDTO any, sections []docSection) (string, error) {
+// with the usage text of the flag it mirrors. With serverDefaults, the comment of a
+// key whose value is null also names the default of the flag: in the snapshot
+// commands such a setting is not sent, and the server applies that default.
+func encodeAnnotatedYAML(exampleDTO any, sections []docSection, serverDefaults bool) (string, error) {
 	var doc yaml.Node
 	if err := doc.Encode(exampleDTO); err != nil {
 		return "", fmt.Errorf("encode DTO: %w", err)
 	}
 
-	comments := buildCommentMap(sections)
+	comments := buildCommentMap(sections, serverDefaults)
 	addComments(&doc, "", comments)
 
 	// Clean out empty keys for specific cloud integrations
@@ -755,26 +587,42 @@ func restoreExampleDTO() *dto.Restore {
 	return r
 }
 
-// buildCommentMap iterates through docSections and applies formatting rules to map flags to YAML keys.
-func buildCommentMap(sections []docSection) map[string]string {
-	comments := make(map[string]string)
+// yamlComment is the comment of a YAML key, built from the flag the key mirrors.
+type yamlComment struct {
+	// usage is the usage of the flag.
+	usage string
+	// serverDefault is the server default of the setting, added to the comment of a
+	// key whose value is null. Empty when the comment names no default.
+	serverDefault string
+}
+
+// text returns the comment of a key with value node.
+func (c yamlComment) text(value *yaml.Node) string {
+	if c.serverDefault == "" || value.Tag != nullTag {
+		return c.usage
+	}
+
+	return c.usage + "\nServer default: " + c.serverDefault + "."
+}
+
+// buildCommentMap maps the YAML path of every flag of sections to its comment. With
+// serverDefaults, the comments carry the defaults of the flags, see yamlComment.
+func buildCommentMap(sections []docSection, serverDefaults bool) map[string]yamlComment {
+	comments := make(map[string]yamlComment)
 
 	for _, sec := range sections {
-		if sec.FS == nil {
+		if sec.Flags == nil {
 			continue // skip text-only sections
 		}
 
-		sec.FS.VisitAll(func(f *pflag.Flag) {
-			var yamlPath string
+		sec.Flags.FlagSet.VisitAll(func(f *pflag.Flag) {
+			if yamlPath := sec.Flags.YAMLPath(f); yamlPath != "" {
+				comment := yamlComment{usage: toYAMLComment(f.Usage)}
+				if serverDefaults {
+					comment.serverDefault = f.DefValue
+				}
 
-			if sec.FlagToYAMLPath != nil {
-				yamlPath = sec.FlagToYAMLPath(sec.YAMLPrefix, f)
-			} else {
-				yamlPath = sec.YAMLPrefix + "." + f.Name
-			}
-
-			if yamlPath != "" {
-				comments[yamlPath] = toYAMLComment(f.Usage)
+				comments[yamlPath] = comment
 			}
 		})
 	}
@@ -783,7 +631,7 @@ func buildCommentMap(sections []docSection) map[string]string {
 }
 
 // addComments walks a yaml.Node tree and sets HeadComment on key nodes.
-func addComments(node *yaml.Node, path string, comments map[string]string) {
+func addComments(node *yaml.Node, path string, comments map[string]yamlComment) {
 	switch node.Kind {
 	case yaml.DocumentNode:
 		for _, child := range node.Content {
@@ -802,7 +650,7 @@ func addComments(node *yaml.Node, path string, comments map[string]string) {
 			}
 
 			if comment, ok := comments[fieldPath]; ok {
-				keyNode.HeadComment = comment
+				keyNode.HeadComment = comment.text(valNode)
 			}
 
 			if valNode.Kind == yaml.MappingNode || valNode.Kind == yaml.SequenceNode {
