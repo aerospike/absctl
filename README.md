@@ -116,7 +116,8 @@ docker run aerospike/absctl:<version> absctl snapshot-backup start \
 docker run aerospike/absctl:<version> absctl snapshot-restore start \
   -h <aerospike-address> \
   --namespace <namespace> \
-  --backup-id <backup-id> \
+  --backup-ids <backup-id> \
+  --policy <strict|fuzzy> \
   --s3-bucket-name <bucket>
 ```
 
@@ -250,6 +251,7 @@ absctl snapshot-restore start \
   -h 127.0.0.1:3000 \
   --namespace test \
   --backup-ids <backup-id> \
+  --policy strict \
   --s3-bucket-name my-backup-bucket \
   --s3-region us-east-1
 

@@ -111,8 +111,7 @@ Restore Flags:
                                         namespace to clients, empties it and hydrates its partitions from
                                         strict backups only. fuzzy writes the records into the live namespace,
                                         from a single fuzzy backup, or from one or more strict backups.
-                                        The value is case-insensitive. If empty, the server default is used,
-                                        which is strict.
+                                        The value is case-insensitive. Required.
                                         The flags below apply to one policy only: --hydrate-replica to strict,
                                         the others to fuzzy. A flag that is not set is not sent, and the server
                                         applies its default, which is the default shown.
@@ -679,12 +678,11 @@ restore:
   # namespace to clients, empties it and hydrates its partitions from
   # strict backups only. fuzzy writes the records into the live namespace,
   # from a single fuzzy backup, or from one or more strict backups.
-  # The value is case-insensitive. If empty, the server default is used,
-  # which is strict.
+  # The value is case-insensitive. Required.
   # The flags below apply to one policy only: hydrate-replica to strict,
   # the others to fuzzy. A flag that is not set is not sent, and the server
   # applies its default, which is the default shown.
-  policy: ""
+  policy: strict
   # Restore all replicas. If false, only the master is restored and
   # the other replicas are filled by migrations.
   hydrate-replica: null

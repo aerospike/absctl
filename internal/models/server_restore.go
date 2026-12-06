@@ -201,14 +201,19 @@ func (s *ServerRestore) validateBackupIDs() error {
 }
 
 // validateRestoreMode checks the policy and the settings that depend on it. The policy is
-// strict (the cold restore, which hydrates the partitions of a closed namespace) or fuzzy
-// (which writes into the live namespace); empty leaves it to the server default, strict.
-// The server rejects the settings of one policy, whatever their values, with the other
-// one, so a setting given for the other policy fails the command before the cluster is
-// reached.
+// strict (the cold restore, which closes the namespace, empties it and hydrates its
+// partitions) or fuzzy (which writes into the live namespace). It is required: the server
+// default is strict, and a command line that names no policy must not empty a live
+// namespace. The server rejects the settings of one policy, whatever their values, with
+// the other one, so a setting given for the other policy fails the command before the
+// cluster is reached.
 func (s *ServerRestore) validateRestoreMode() error {
 	switch s.RestorePolicy() {
-	case "", infomodels.RestorePolicyStrict:
+	case "":
+		return fmt.Errorf("policy is required: %s (closes the namespace and empties it) "+
+			"or %s (writes into the live namespace)",
+			infomodels.RestorePolicyStrict, infomodels.RestorePolicyFuzzy)
+	case infomodels.RestorePolicyStrict:
 		return s.validateColdRestore()
 	case infomodels.RestorePolicyFuzzy:
 		return s.validateFuzzyRestore()
