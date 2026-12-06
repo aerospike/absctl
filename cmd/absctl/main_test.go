@@ -96,7 +96,8 @@ func TestRun(t *testing.T) {
 		{name: "failure before the signal", giveErr: io.ErrUnexpectedEOF, want: exitFailure},
 		{name: "missing records before the signal", giveErr: errMissingRecords, want: exitIncomplete},
 		{name: "success before the signal", want: exitOK},
-		{name: "failure the watch acted on after the return", giveErr: io.ErrUnexpectedEOF, giveLateStop: true, want: 130},
+		{name: "failure before a signal the watch acted on", giveErr: io.ErrUnexpectedEOF, giveLateStop: true, want: exitFailure},
+		{name: "missing records before a signal the watch acted on", giveErr: errMissingRecords, giveLateStop: true, want: exitIncomplete},
 	}
 
 	for _, tt := range tests {

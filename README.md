@@ -46,6 +46,10 @@ Run `absctl <command> --help` for flags and usage details.
 | `3` | `snapshot-backup` completed, but the server failed to read some records, which are missing from the backup |
 | `128+N` | The command was stopped by signal `N` and exited on its own: `130` for `SIGINT` (Ctrl+C), `143` for `SIGTERM` |
 
+`snapshot-backup` learns how many records the server failed to read from the job status. When the
+job drops out of the cluster status before its final status is read, that count comes from the last
+status read, so an exit code of `0` does not guarantee that no records were lost.
+
 The first `SIGINT` or `SIGTERM` stops the command gracefully. A second one terminates the process
 with the signal itself, which a shell reports as `128+N` too. A process started with `SIGINT`
 ignored, such as a background job, ignores the second `SIGINT` as well; send `SIGTERM` instead.

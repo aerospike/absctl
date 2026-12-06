@@ -49,9 +49,10 @@ func main() {
 }
 
 // runMain runs the command execute until it returns or a signal stops it, logs a result
-// other than a success with logger, and returns the exit code of the process. The signals
-// stay caught until the result is logged, so a signal sent once the command has returned
-// cannot replace the exit code of its result.
+// other than a success with logger, and returns the exit code of the process. Unless a
+// first signal already restored their default handling, the signals stay caught until the
+// result is logged, so a signal sent once the command has returned cannot terminate the
+// process before then.
 func runMain(execute func(context.Context) error, logger *slog.Logger) int {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -74,17 +75,19 @@ func runMain(execute func(context.Context) error, logger *slog.Logger) int {
 
 // run executes the command and returns the exit code of the process along with the
 // result of the command. The signal returned by stopSignals sets the exit code only if it
-// canceled ctx. The watch is ended before ctx is checked, so a signal the watch acted on
-// counts even if it arrived right after the command returned.
+// stopped the command, that is, if ctx was canceled by the time the command returned. A
+// signal that arrives once the command has returned does not change the exit code of its
+// result.
 func run(
 	ctx context.Context,
 	execute func(context.Context) error,
 	stopSignals func() os.Signal,
 ) (int, error) {
 	err := execute(ctx)
+	stopped := ctx.Err() != nil
 	sig := stopSignals()
 
-	if ctx.Err() == nil {
+	if !stopped {
 		sig = nil
 	}
 
@@ -97,9 +100,10 @@ func run(
 // restored is lost. A process started with SIGINT ignored, such as a background job,
 // keeps ignoring it, so only SIGTERM terminates it then.
 //
-// stop ends the watch and returns the signal that stopped the command, or nil. The signals
-// that arrive after stop are caught and dropped until release restores their default
-// handling. Each of the two must be called once, stop first.
+// stop ends the watch and returns the signal the watch acted on, or nil. Unless a first
+// signal already restored their default handling, the signals that arrive after stop are
+// caught and dropped until release restores it. Each of the two must be called once, stop
+// first.
 func watchSignals(cancel context.CancelFunc) (stop func() os.Signal, release func()) {
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)

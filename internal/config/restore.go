@@ -68,11 +68,6 @@ func NewRestoreServiceConfig(
 	return serviceConfig, nil
 }
 
-// IsStdin reports whether the backup is read from standard input, see StorageFor.
-func (r *RestoreServiceConfig) IsStdin() bool {
-	return r.Restore != nil && r.StorageFor(r.Restore.InputFile) == StorageStd
-}
-
 // Validate validates the backup configuration and returns an error if any validation fails.
 func (r *RestoreServiceConfig) Validate() error {
 	if err := r.Restore.Validate(); err != nil {
