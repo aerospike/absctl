@@ -89,8 +89,8 @@ func newWriter(
 		slog.Bool("continue-backup", continueBackup),
 	)
 
-	switch {
-	case params.AwsS3 != nil && params.AwsS3.BucketName != "":
+	switch params.Storage() {
+	case config.StorageAwsS3:
 		defer logger.Info("initialized AWS storage writer",
 			slog.String("bucket", params.AwsS3.BucketName),
 			slog.String("storage-class", params.AwsS3.StorageClass),
@@ -99,7 +99,7 @@ func newWriter(
 		)
 
 		return newS3Writer(ctx, params.AwsS3, opts)
-	case params.GcpStorage != nil && params.GcpStorage.BucketName != "":
+	case config.StorageGcp:
 		defer logger.Info("initialized GCP storage writer",
 			slog.String("bucket", params.GcpStorage.BucketName),
 			slog.Int("chunk-size", params.GcpStorage.ChunkSize),
@@ -107,7 +107,7 @@ func newWriter(
 		)
 
 		return newGcpWriter(ctx, params.GcpStorage, opts)
-	case params.AzureBlob != nil && params.AzureBlob.ContainerName != "":
+	case config.StorageAzure:
 		defer logger.Info("initialized Azure storage writer",
 			slog.String("container", params.AzureBlob.ContainerName),
 			slog.String("access-tier", params.AzureBlob.AccessTier),
@@ -116,7 +116,7 @@ func newWriter(
 		)
 
 		return newAzureWriter(ctx, params.AzureBlob, opts)
-	case params.IsStdout():
+	case config.StorageStd:
 		defer logger.Info("initialized standard output writer")
 		return newStdWriter(ctx, params.Backup.StdBufferSize)
 	default:

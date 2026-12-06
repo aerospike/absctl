@@ -38,6 +38,10 @@ const (
 
 	// msgBackupProgress is the message every progress line of a backup is logged under.
 	msgBackupProgress = "backup progress"
+
+	// msgMissingRecords warns that a completed backup is missing the records the job
+	// failed to read.
+	msgMissingRecords = "backup completed without records the server failed to read"
 )
 
 var (
@@ -164,7 +168,7 @@ func (s *Service) reportBackupProgress(
 			// which is printed whatever their count.
 			return true, 0, errors.Join(
 				s.printBackupReport(ctx, l, jobID, times),
-				missingRecordsError(jobID, status),
+				s.reportMissingRecords(jobID, status),
 			)
 		case infomodels.BackupStateFailed:
 			return true, 0, terminalStateError(errBackupFailed, jobID, status.ErrorReason)
@@ -184,17 +188,22 @@ func (s *Service) reportBackupProgress(
 	return w.run(ctx)
 }
 
-// missingRecordsError returns models.ErrIncomplete for a complete backup job that failed
-// to read some records: the backup is usable, but those records are missing from it. It
-// returns nil when the job read them all. Only the status of a job read in its complete
-// state is checked: the counter is final only then, and the manifest does not hold it.
-func missingRecordsError(jobID string, status *infomodels.ResponseBackupState) error {
+// reportMissingRecords warns about a backup job that completed with records it failed to
+// read and returns models.ErrIncomplete for it: the backup is usable, but those records
+// are missing from it. It returns nil when status reports no failed read. The manifest
+// does not hold the counter, so status is the last one read, which for a job that dropped
+// out of the cluster status may be one read before the job completed: the records it
+// reports as failed are missing all the same, but more may have failed after it was read.
+func (s *Service) reportMissingRecords(jobID string, status *infomodels.ResponseBackupState) error {
 	if status.RecsReadFailed == 0 {
 		return nil
 	}
 
-	return fmt.Errorf("%w: backup-id %s, records-read-failed %d",
-		models.ErrIncomplete, jobID, status.RecsReadFailed)
+	s.logger.Warn(msgMissingRecords,
+		slog.String("backup-id", jobID),
+		slog.Uint64("records-read-failed", status.RecsReadFailed))
+
+	return fmt.Errorf("%w: backup-id %s", models.ErrIncomplete, jobID)
 }
 
 // newBackupWatch returns the watch of the backup job jobID, with everything but what
@@ -292,7 +301,10 @@ func (s *Service) reportMissingBackup(
 
 		times := finishedJobTimes(last.StartTime, reported, missedSince)
 
-		return s.printBackupReport(ctx, l, jobID, times)
+		return errors.Join(
+			s.printBackupReport(ctx, l, jobID, times),
+			s.reportMissingRecords(jobID, last),
+		)
 	}
 
 	// The watch may have been between polls while the job ran through its last stages,
@@ -306,7 +318,7 @@ func (s *Service) reportMissingBackup(
 	case err == nil:
 		s.reportBackup(md, logging.JobTimes{Start: last.StartTime})
 
-		return nil
+		return s.reportMissingRecords(jobID, last)
 	case errors.Is(err, errclass.ErrNotFound):
 		return fmt.Errorf("%w: backup-id %s, last reported state %q",
 			errBackupStatusLost, jobID, backupStateLabel(last.State))

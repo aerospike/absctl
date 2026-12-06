@@ -95,18 +95,19 @@ func (b *BackupServiceConfig) ShouldInitWriter() bool {
 // output: it holds no backup files, so the command would remove nothing and run no backup.
 var errRemoveArtifactsStdout = errors.New("remove-artifacts is not allowed with output to standard output")
 
-// isObjectStorage reports whether the backup is written to object storage.
-func (b *BackupServiceConfig) isObjectStorage() bool {
-	return (b.AwsS3 != nil && b.AwsS3.BucketName != "") ||
-		(b.GcpStorage != nil && b.GcpStorage.BucketName != "") ||
-		(b.AzureBlob != nil && b.AzureBlob.ContainerName != "")
+// Storage returns the storage the backup is written to, see StorageFor.
+func (b *BackupServiceConfig) Storage() StorageKind {
+	var file string
+	if b.Backup != nil {
+		file = b.Backup.OutputFile
+	}
+
+	return b.StorageFor(file)
 }
 
-// IsStdout reports whether the backup is written to standard output: the output file is
-// StdPlaceholder and no object storage is configured. With object storage, an output file
-// StdPlaceholder names an object.
+// IsStdout reports whether the backup is written to standard output, see Storage.
 func (b *BackupServiceConfig) IsStdout() bool {
-	return b.Backup != nil && b.Backup.OutputFile == StdPlaceholder && !b.isObjectStorage()
+	return b.Storage() == StorageStd
 }
 
 // Validate validates the backup configuration and returns an error if any validation fails.

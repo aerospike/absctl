@@ -84,6 +84,17 @@ func TestRestoreServiceConfig_IsStdin(t *testing.T) {
 			expected: true,
 		},
 		{
+			// With object storage, the placeholder names an object.
+			name: "input file is StdPlaceholder with object storage",
+			config: &RestoreServiceConfig{
+				Restore: &models.Restore{
+					InputFile: StdPlaceholder,
+				},
+				GcpStorage: &models.GcpStorage{BucketName: testBucket},
+			},
+			expected: false,
+		},
+		{
 			name: "input file is regular file path",
 			config: &RestoreServiceConfig{
 				Restore: &models.Restore{

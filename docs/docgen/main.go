@@ -30,6 +30,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/aerospike/absctl/internal/cli/server"
@@ -40,6 +41,16 @@ import (
 )
 
 var flagRefRe = regexp.MustCompile(`--([a-z])`)
+
+// Example values the generated configuration schemas share.
+const (
+	exampleNamespace = "source-ns1"
+	exampleDir       = "backup_dir"
+	exampleSet1      = "set1"
+	exampleSet2      = "set2"
+	exampleUser      = "db_user"
+	examplePassword  = "db_password"
+)
 
 const (
 	// sectionSupportedFlags is used to split the existing README into a static header
@@ -103,15 +114,15 @@ func generateScan(operation string) error {
 		return fmt.Errorf("read %s: %w", docFilePath, err)
 	}
 
-	idx := strings.Index(string(existing), sectionSupportedFlags)
-	if idx == -1 {
+	before, _, found := bytes.Cut(existing, []byte(sectionSupportedFlags))
+	if !found {
 		return fmt.Errorf("marker %q not found in %s", sectionSupportedFlags, docFilePath)
 	}
 
 	// Keep everything before the marker. Its leading newline is part of
 	// sectionSupportedFlags, so excluding it here keeps the generation
 	// idempotent instead of adding a blank line on every run.
-	staticHeader := string(existing[:idx])
+	staticHeader := string(before)
 
 	opID := flags.OperationBackup
 	if operation == opRestore {
@@ -163,7 +174,7 @@ func generateServer(name string, subcommands []server.SubcommandDoc) error {
 		return fmt.Errorf("read %s: %w", docPath, err)
 	}
 
-	idx := strings.Index(string(existing), flags.SectionDocgenMarker)
+	idx := bytes.Index(existing, []byte(flags.SectionDocgenMarker))
 	if idx == -1 {
 		return fmt.Errorf("marker %q not found in %s", flags.SectionDocgenMarker, docPath)
 	}
@@ -174,7 +185,7 @@ func generateServer(name string, subcommands []server.SubcommandDoc) error {
 	sb.WriteString(staticHeader)
 
 	for _, sub := range subcommands {
-		sb.WriteString(fmt.Sprintf("\n## %s\n\n", sub.Name))
+		fmt.Fprintf(&sb, "\n## %s\n\n", sub.Name)
 		sb.WriteString(sub.Short)
 		sb.WriteString("\n\n")
 
@@ -350,12 +361,12 @@ func generateServerYAMLContent(operation string) (string, error) {
 func serverBackupExampleDTO() *dto.ServerBackup {
 	b := dto.DefaultServerBackup()
 
-	ns := "source-ns1"
+	ns := exampleNamespace
 	jobID := "backup-id-1"
-	path := "backup_dir"
+	path := exampleDir
 
 	b.Backup.Namespace = &ns
-	b.Backup.SetList = []string{"set1", "set2"}
+	b.Backup.SetList = []string{exampleSet1, exampleSet2}
 
 	b.List.Path = &path
 
@@ -372,9 +383,9 @@ func serverBackupExampleDTO() *dto.ServerBackup {
 func serverRestoreExampleDTO() *dto.ServerRestore {
 	r := dto.DefaultServerRestore()
 
-	ns := "source-ns1"
+	ns := exampleNamespace
 	jobID := "restore-job-1"
-	path := "backup_dir"
+	path := exampleDir
 	policy := "strict"
 
 	r.Restore.Namespace = &ns
@@ -403,8 +414,8 @@ func serverRestoreExampleDTO() *dto.ServerRestore {
 // applyServerClusterExample fills the cluster section with the same example
 // credentials the scan schemas use.
 func applyServerClusterExample(c *dto.Cluster) {
-	user := "db_user"
-	pass := "db_password"
+	user := exampleUser
+	pass := examplePassword
 	c.User = &user
 	c.Password = &pass
 
@@ -432,6 +443,7 @@ func generateFlagsContent(sections []docSection) string {
 			sb.WriteString(sec.TextContent)
 			sb.WriteString("\n")
 		}
+
 		if sec.Flags != nil {
 			sb.WriteString(fsStr(sec.Flags.FlagSet))
 		}
@@ -444,6 +456,7 @@ func fsStr(fs *pflag.FlagSet) string {
 	var buf bytes.Buffer
 	fs.SetOutput(&buf)
 	fs.PrintDefaults()
+
 	return buf.String()
 }
 
@@ -485,7 +498,7 @@ func unsupportedFlagsSection() string {
 
 // generateYAMLContent generates YAML content for a specified operation with annotated comments.
 func generateYAMLContent(operation string, sections []docSection) (string, error) {
-	var exampleDTO interface{}
+	var exampleDTO any
 
 	switch operation {
 	case opBackup:
@@ -524,6 +537,7 @@ func encodeAnnotatedYAML(exampleDTO any, sections []docSection, serverDefaults b
 	if err := enc.Encode(&doc); err != nil {
 		return "", fmt.Errorf("marshal YAML: %w", err)
 	}
+
 	enc.Close()
 
 	return buf.String(), nil
@@ -533,19 +547,19 @@ func encodeAnnotatedYAML(exampleDTO any, sections []docSection, serverDefaults b
 func backupExampleDTO() *dto.Backup {
 	b := dto.DefaultBackup()
 
-	dir := "backup_dir"
-	ns := "source-ns1"
+	dir := exampleDir
+	ns := exampleNamespace
 	b.Backup.Directory = &dir
 	b.Backup.Namespace = &ns
-	b.Backup.SetList = []string{"set1", "set2"}
+	b.Backup.SetList = []string{exampleSet1, exampleSet2}
 	b.Backup.BinList = []string{"bin1", "bin2"}
 	b.Backup.NodeList = []string{"127.0.0.1:3000", "127.0.0.1:3005"}
 	b.Backup.PartitionList = []string{"0-1000"}
 	b.Backup.PreferRacks = []string{"1"}
 	b.Backup.RackList = []string{"1"}
 
-	user := "db_user"
-	pass := "db_password"
+	user := exampleUser
+	pass := examplePassword
 	b.Cluster.User = &user
 	b.Cluster.Password = &pass
 
@@ -562,19 +576,19 @@ func backupExampleDTO() *dto.Backup {
 func restoreExampleDTO() *dto.Restore {
 	r := dto.DefaultRestore()
 
-	dir := "backup_dir"
-	ns := "source-ns1"
+	dir := exampleDir
+	ns := exampleNamespace
 	r.Restore.Directory = &dir
 	r.Restore.Namespace = &ns
-	r.Restore.SetList = []string{"set1", "set2"}
+	r.Restore.SetList = []string{exampleSet1, exampleSet2}
 	r.Restore.BinList = []string{"bin1", "bin2"}
 	r.Restore.DirectoryList = []string{"dir1", "dir2"}
 
 	par := 1
 	r.Restore.Parallel = &par
 
-	user := "db_user"
-	pass := "db_password"
+	user := exampleUser
+	pass := examplePassword
 	r.Cluster.User = &user
 	r.Cluster.Password = &pass
 
@@ -673,6 +687,7 @@ func removeUncommentedLeaves(node *yaml.Node, path string, targetPrefixes []stri
 		for _, child := range node.Content {
 			removeUncommentedLeaves(child, path, targetPrefixes)
 		}
+
 		return
 	}
 
@@ -680,13 +695,7 @@ func removeUncommentedLeaves(node *yaml.Node, path string, targetPrefixes []stri
 		return
 	}
 
-	isFiltered := false
-	for _, target := range targetPrefixes {
-		if path == target {
-			isFiltered = true
-			break
-		}
-	}
+	isFiltered := slices.Contains(targetPrefixes, path)
 
 	var kept []*yaml.Node
 
@@ -722,6 +731,7 @@ func toYAMLComment(usage string) string {
 	lines := strings.Split(result, "\n")
 
 	var cleaned []string
+
 	for _, line := range lines {
 		line = strings.TrimRight(line, " \t")
 		if line != "" {
@@ -735,6 +745,7 @@ func toYAMLComment(usage string) string {
 // writeDoc writes a generated document to path without trailing whitespace,
 // so the output passes the trailing-whitespace pre-commit hook unchanged.
 func writeDoc(path, content string) error {
+	//nolint:gosec // G306: the generated docs are committed and must stay readable by everyone.
 	return os.WriteFile(path, []byte(trimTrailingWhitespace(content)), 0o644)
 }
 

@@ -42,46 +42,49 @@ var (
 )
 
 func main() {
-	// Initializing context with cancel for graceful shutdown.
-	ctx, cancel := context.WithCancel(context.Background())
-	stopSignals := watchSignals(cancel)
-
-	// Return c to log errors properly.
 	rootCmd, c := cli.NewCmd(appVersion, commitHash, buildTime)
 	rootCmd.SilenceErrors = true
 
-	code, err := run(ctx, rootCmd.ExecuteContext, stopSignals)
+	os.Exit(runMain(rootCmd.ExecuteContext, c.Logger))
+}
 
-	cancel()
+// runMain runs the command execute until it returns or a signal stops it, logs a result
+// other than a success with logger, and returns the exit code of the process. The signals
+// stay caught until the result is logged, so a signal sent once the command has returned
+// cannot replace the exit code of its result.
+func runMain(execute func(context.Context) error, logger *slog.Logger) int {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	stopSignals, releaseSignals := watchSignals(cancel)
+	defer releaseSignals()
+
+	code, err := run(ctx, execute, stopSignals)
 
 	switch code {
 	case exitOK:
 	case exitIncomplete:
-		c.Logger.Warn("command completed with an incomplete result", slog.Any("error", err))
+		logger.Warn("command incomplete", slog.Any("error", err))
 	default:
-		c.Logger.Error("failed to execute", slog.Any("error", err))
+		logger.Error("failed to execute", slog.Any("error", err))
 	}
 
-	os.Exit(code)
+	return code
 }
 
-// run runs the command, execute, with ctx, ends the signal watch with stopSignals once
-// the command returns, and returns the exit code of the process along with the result of
-// the command.
-//
-// A signal counts only if it stopped the command, that is, if ctx is done by the time
-// the command has returned. This is checked right after the return, so a signal that
-// arrives in the few instructions between the two still counts.
+// run executes the command and returns the exit code of the process along with the
+// result of the command. The signal returned by stopSignals sets the exit code only if it
+// canceled ctx. The watch is ended before ctx is checked, so a signal the watch acted on
+// counts even if it arrived right after the command returned.
 func run(
 	ctx context.Context,
 	execute func(context.Context) error,
 	stopSignals func() os.Signal,
 ) (int, error) {
 	err := execute(ctx)
-	stopped := ctx.Err() != nil
 	sig := stopSignals()
 
-	if !stopped {
+	if ctx.Err() == nil {
 		sig = nil
 	}
 
@@ -89,15 +92,15 @@ func run(
 }
 
 // watchSignals cancels the command with cancel on the first interrupt or termination
-// signal. The default handling of the signals is restored right after that, so a second
-// signal terminates a command that is slow to stop at once. A second signal that arrives
-// before the default handling is restored is lost, which leaves a window of a few
-// instructions. A process started with SIGINT ignored, such as a background job, keeps
-// ignoring it once the handling is restored, so only SIGTERM terminates it then.
+// signal and restores the default handling of the signals at once, so a second signal
+// terminates a command that is slow to stop. A second signal sent before the handling is
+// restored is lost. A process started with SIGINT ignored, such as a background job,
+// keeps ignoring it, so only SIGTERM terminates it then.
 //
-// The returned function ends the watch and reports the signal received, or nil when
-// there was none. It must be called once.
-func watchSignals(cancel context.CancelFunc) func() os.Signal {
+// stop ends the watch and returns the signal that stopped the command, or nil. The signals
+// that arrive after stop are caught and dropped until release restores their default
+// handling. Each of the two must be called once, stop first.
+func watchSignals(cancel context.CancelFunc) (stop func() os.Signal, release func()) {
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
 
@@ -113,33 +116,47 @@ func watchSignals(cancel context.CancelFunc) func() os.Signal {
 
 		select {
 		case sig := <-sigs:
-			// The default handling is restored before the command is stopped, so a
-			// signal sent once the stop is under way terminates the process.
-			signal.Stop(sigs)
-
-			received = sig
-			// Only the local command is stopped here. A server-side job keeps running, and
-			// saying otherwise makes an interrupted "progress" look like an aborted backup.
-			log.Printf("stopping absctl: %v\n", sig)
-			cancel()
+			received = onSignal(sig, quit, func() { signal.Stop(sigs) }, cancel)
 		case <-quit:
-			signal.Stop(sigs)
 		}
 	}()
 
-	return func() os.Signal {
+	stop = func() os.Signal {
 		close(quit)
 		<-done
 
 		return received
 	}
+
+	release = func() {
+		signal.Stop(sigs)
+	}
+
+	return stop, release
 }
 
-// exitCode maps the result of the command, err, and the signal that stopped it, sig, to
-// the exit code of the process. A command that succeeded exits with exitOK. A command
-// that failed after a signal exits with the code of the signal, one that completed with
-// missing records and nothing else wrong with exitIncomplete, and any other failure with
-// exitFailure.
+// onSignal acts on sig, received while the command may still run, and returns it, or nil
+// when quit is closed: the command has returned, so the signal has nothing to stop.
+// Otherwise it restores the default handling of the signals with restore and stops the
+// command with cancel.
+func onSignal(sig os.Signal, quit <-chan struct{}, restore, cancel func()) os.Signal {
+	select {
+	case <-quit:
+		return nil
+	default:
+	}
+
+	restore()
+	// Only the local command is stopped here. A server-side job keeps running, and saying
+	// otherwise makes an interrupted "progress" look like an aborted backup.
+	log.Printf("stopping absctl: %v\n", sig)
+	cancel()
+
+	return sig
+}
+
+// exitCode returns the exit code of the process for the result of the command, err, and
+// the signal that stopped it, sig.
 func exitCode(err error, sig os.Signal) int {
 	if err == nil {
 		return exitOK

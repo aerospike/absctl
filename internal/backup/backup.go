@@ -82,8 +82,6 @@ func NewService(
 
 	// We don't need a writer for estimates.
 	if cfg.ShouldInitWriter() {
-		// With --remove-artifacts it returns models.ErrArtifactsRemoved, and no
-		// backup is to be started.
 		svc.writer, err = storage.NewBackupWriter(ctx, cfg, logger)
 		if err != nil {
 			return nil, err

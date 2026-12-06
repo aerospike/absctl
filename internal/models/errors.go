@@ -23,37 +23,47 @@ const (
 var (
 	ErrNodeNotFound = errors.New(ErrNodeNotFoundText)
 
-	// ErrIncomplete is returned when an operation ran to the end but left records
-	// behind. The process exits with a code of its own for it, so that automation can
-	// tell a result that is missing records from a failure and from a full success.
+	// ErrIncomplete reports an operation that completed, but whose result is missing
+	// some records.
 	ErrIncomplete = errors.New("operation completed with missing records")
 
-	// ErrArtifactsRemoved is returned by storage.NewBackupWriter for --remove-artifacts
-	// once the target is cleaned: the caller is done and must not start a backup.
+	// ErrArtifactsRemoved reports that --remove-artifacts cleaned the backup target and no
+	// backup is to run. It marks the end of the command, not a failure.
 	ErrArtifactsRemoved = errors.New("backup artifacts removed")
 )
 
 // IsIncomplete reports whether every error in the tree of err ends in ErrIncomplete: an
 // operation that completed with missing records and failed in no other way. An error
-// joined with any other one does not qualify, and neither does nil.
+// that matches ErrIncomplete through its own Is method ends its branch of the tree. An
+// error joined with any other one does not qualify, and neither does nil.
 func IsIncomplete(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	if x, ok := err.(interface{ Is(error) bool }); ok && x.Is(ErrIncomplete) {
+		return true
+	}
+
 	//nolint:errorlint // The tree is walked one level at a time, so err is not unwrapped.
 	switch e := err.(type) {
-	case nil:
-		return false
 	case interface{ Unwrap() []error }:
-		errs := e.Unwrap()
-		if len(errs) == 0 {
-			return false
-		}
+		// A nil child adds no error to the tree, so it is skipped.
+		var children int
 
-		for _, child := range errs {
+		for _, child := range e.Unwrap() {
+			if child == nil {
+				continue
+			}
+
 			if !IsIncomplete(child) {
 				return false
 			}
+
+			children++
 		}
 
-		return true
+		return children > 0
 	case interface{ Unwrap() error }:
 		return IsIncomplete(e.Unwrap())
 	default:

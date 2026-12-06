@@ -23,6 +23,9 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+// testCmdWrapFmt is how a command wraps the error of the service it runs.
+const testCmdWrapFmt = "failed to start backup: %w"
+
 func TestIsIncomplete(t *testing.T) {
 	t.Parallel()
 
@@ -36,10 +39,23 @@ func TestIsIncomplete(t *testing.T) {
 	}{
 		{name: "nil"},
 		{name: "sentinel", give: ErrIncomplete, want: true},
-		{name: "wrapped", give: fmt.Errorf("failed to start backup: %w", missingRecords), want: true},
+		{name: "wrapped", give: fmt.Errorf(testCmdWrapFmt, missingRecords), want: true},
 		{name: "joined with a nil error", give: errors.Join(nil, missingRecords), want: true},
 		{name: "joined with each other", give: errors.Join(missingRecords, ErrIncomplete), want: true},
 		{name: "joined with another failure", give: errors.Join(missingRecords, io.ErrClosedPipe)},
+		{
+			name: "join wrapped by the command",
+			give: fmt.Errorf(testCmdWrapFmt, errors.Join(nil, missingRecords)),
+			want: true,
+		},
+		{
+			name: "join with another failure wrapped by the command",
+			give: fmt.Errorf(testCmdWrapFmt, errors.Join(missingRecords, io.ErrClosedPipe)),
+		},
+		{name: "wrapped with another failure", give: fmt.Errorf("%w; %w", missingRecords, io.ErrClosedPipe)},
+		{name: "nil children only", give: multiError{nil}},
+		{name: "nil child next to the sentinel", give: multiError{nil, missingRecords}, want: true},
+		{name: "own Is method", give: incompleteError{cause: io.ErrUnexpectedEOF}, want: true},
 		{name: "another failure", give: io.ErrUnexpectedEOF},
 		//nolint:errorlint // The sentinel is formatted without wrapping on purpose.
 		{name: "not wrapped", give: fmt.Errorf("lost: %v", ErrIncomplete)},
@@ -53,3 +69,18 @@ func TestIsIncomplete(t *testing.T) {
 		})
 	}
 }
+
+// multiError is a multi-error that, unlike errors.Join, keeps nil children.
+type multiError []error
+
+func (m multiError) Error() string   { return "multi-error" }
+func (m multiError) Unwrap() []error { return m }
+
+// incompleteError matches ErrIncomplete through its Is method while it wraps another cause.
+type incompleteError struct {
+	cause error
+}
+
+func (e incompleteError) Error() string        { return "incomplete: " + e.cause.Error() }
+func (e incompleteError) Unwrap() error        { return e.cause }
+func (e incompleteError) Is(target error) bool { return target == ErrIncomplete }

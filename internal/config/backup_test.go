@@ -89,16 +89,47 @@ func TestNewBackupServiceConfig_WithoutConfigFile(t *testing.T) {
 func TestBackupServiceConfig_ValidateRemoveArtifacts(t *testing.T) {
 	t.Parallel()
 
+	// Each storage is valid for a backup, so that only the remove-artifacts check
+	// can fail the configuration.
 	tests := []struct {
 		name       string
 		giveOutput string
-		// giveBucket sets an S3 bucket, which the writer picks over standard output.
-		giveBucket string
-		wantErr    bool
+		// giveStorage sets an object storage, which the writer picks over standard output.
+		giveStorage func(cfg *BackupServiceConfig)
+		wantErr     bool
 	}{
 		{name: "standard output", giveOutput: StdPlaceholder, wantErr: true},
 		{name: "output file", giveOutput: "backup.asb"},
-		{name: "object named like standard output", giveOutput: StdPlaceholder, giveBucket: "backups"},
+		{
+			name:       "object named like standard output in S3",
+			giveOutput: StdPlaceholder,
+			giveStorage: func(cfg *BackupServiceConfig) {
+				cfg.AwsS3 = &models.AwsS3{BucketName: testBucket, ChunkSize: 5, RestorePollDuration: 1}
+			},
+		},
+		{
+			name:       "object named like standard output in GCS",
+			giveOutput: StdPlaceholder,
+			giveStorage: func(cfg *BackupServiceConfig) {
+				cfg.GcpStorage = &models.GcpStorage{
+					BucketName:             testBucket,
+					ChunkSize:              1,
+					RetryBackoffMultiplier: 1,
+				}
+			},
+		},
+		{
+			name:       "object named like standard output in Azure",
+			giveOutput: StdPlaceholder,
+			giveStorage: func(cfg *BackupServiceConfig) {
+				cfg.AzureBlob = &models.AzureBlob{
+					ContainerName:     testBucket,
+					Endpoint:          "http://127.0.0.1:10000",
+					BlockSize:         1,
+					UploadConcurrency: 1,
+				}
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -111,7 +142,10 @@ func TestBackupServiceConfig_ValidateRemoveArtifacts(t *testing.T) {
 					OutputFile:      tt.giveOutput,
 					RemoveArtifacts: true,
 				},
-				AwsS3: &models.AwsS3{BucketName: tt.giveBucket},
+			}
+
+			if tt.giveStorage != nil {
+				tt.giveStorage(cfg)
 			}
 
 			err := cfg.Validate()
@@ -121,7 +155,7 @@ func TestBackupServiceConfig_ValidateRemoveArtifacts(t *testing.T) {
 				return
 			}
 
-			assert.NotErrorIs(t, err, errRemoveArtifactsStdout)
+			require.NoError(t, err)
 		})
 	}
 }
@@ -246,7 +280,7 @@ func TestBackupServiceConfig_IsStdout(t *testing.T) {
 				Backup: &models.Backup{
 					OutputFile: StdPlaceholder,
 				},
-				AzureBlob: &models.AzureBlob{ContainerName: "backups"},
+				AzureBlob: &models.AzureBlob{ContainerName: testBucket},
 			},
 			expected: false,
 		},
@@ -276,6 +310,65 @@ func TestBackupServiceConfig_IsStdout(t *testing.T) {
 
 			result := tt.config.IsStdout()
 			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+func TestBackupServiceConfig_Storage(t *testing.T) {
+	t.Parallel()
+
+	var (
+		s3    = &models.AwsS3{BucketName: testBucket}
+		gcp   = &models.GcpStorage{BucketName: testBucket}
+		azure = &models.AzureBlob{ContainerName: testBucket}
+		std   = &models.Backup{OutputFile: StdPlaceholder}
+	)
+
+	tests := []struct {
+		name string
+		give *BackupServiceConfig
+		want StorageKind
+	}{
+		{name: "nothing configured", give: &BackupServiceConfig{}, want: StorageLocal},
+		{name: "directory", give: &BackupServiceConfig{Backup: &models.Backup{Directory: "dir"}}, want: StorageLocal},
+		{name: "standard output", give: &BackupServiceConfig{Backup: std}, want: StorageStd},
+		{
+			name: "S3 over standard output",
+			give: &BackupServiceConfig{Backup: std, AwsS3: s3},
+			want: StorageAwsS3,
+		},
+		{
+			name: "GCS over standard output",
+			give: &BackupServiceConfig{Backup: std, GcpStorage: gcp},
+			want: StorageGcp,
+		},
+		{
+			name: "Azure over standard output",
+			give: &BackupServiceConfig{Backup: std, AzureBlob: azure},
+			want: StorageAzure,
+		},
+		{
+			name: "S3 over GCS and Azure",
+			give: &BackupServiceConfig{AwsS3: s3, GcpStorage: gcp, AzureBlob: azure},
+			want: StorageAwsS3,
+		},
+		{
+			name: "GCS over Azure",
+			give: &BackupServiceConfig{GcpStorage: gcp, AzureBlob: azure},
+			want: StorageGcp,
+		},
+		{
+			name: "object storage without a bucket",
+			give: &BackupServiceConfig{Backup: std, AwsS3: &models.AwsS3{}},
+			want: StorageStd,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.give.Storage())
 		})
 	}
 }

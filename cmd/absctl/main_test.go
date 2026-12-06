@@ -15,10 +15,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"sync/atomic"
 	"syscall"
@@ -29,7 +31,10 @@ import (
 )
 
 // errMissingRecords is how a command reports a run that completed with missing records.
-var errMissingRecords = fmt.Errorf("%w: backup-id 1, records-read-failed 5", models.ErrIncomplete)
+var errMissingRecords = fmt.Errorf("%w: backup-id 1", models.ErrIncomplete)
+
+// testCmdWrapFmt is how a command wraps the error of the service it runs.
+const testCmdWrapFmt = "failed to start backup: %w"
 
 func TestExitCode(t *testing.T) {
 	t.Parallel()
@@ -46,12 +51,17 @@ func TestExitCode(t *testing.T) {
 		{name: "missing records", giveErr: errMissingRecords, want: exitIncomplete},
 		{
 			name:    "missing records wrapped by the command",
-			giveErr: fmt.Errorf("failed to start backup: %w", errMissingRecords),
+			giveErr: fmt.Errorf(testCmdWrapFmt, errMissingRecords),
 			want:    exitIncomplete,
 		},
 		{
 			name:    "missing records joined with another failure",
 			giveErr: errors.Join(errMissingRecords, io.ErrClosedPipe),
+			want:    exitFailure,
+		},
+		{
+			name:    "missing records and another failure wrapped by the command",
+			giveErr: fmt.Errorf(testCmdWrapFmt, errors.Join(errMissingRecords, io.ErrClosedPipe)),
 			want:    exitFailure,
 		},
 		{name: "interrupted", giveErr: io.ErrUnexpectedEOF, giveSig: syscall.SIGINT, want: 130},
@@ -76,14 +86,17 @@ func TestRun(t *testing.T) {
 	tests := []struct {
 		name    string
 		giveErr error
-		// giveStopped makes the signal stop the command before it returns.
-		giveStopped bool
-		want        int
+		// giveStopped makes the signal stop the command before it returns, and
+		// giveLateStop makes the watch act on it right after the command returned.
+		giveStopped  bool
+		giveLateStop bool
+		want         int
 	}{
 		{name: "failure stopped by the signal", giveErr: context.Canceled, giveStopped: true, want: 130},
 		{name: "failure before the signal", giveErr: io.ErrUnexpectedEOF, want: exitFailure},
 		{name: "missing records before the signal", giveErr: errMissingRecords, want: exitIncomplete},
 		{name: "success before the signal", want: exitOK},
+		{name: "failure the watch acted on after the return", giveErr: io.ErrUnexpectedEOF, giveLateStop: true, want: 130},
 	}
 
 	for _, tt := range tests {
@@ -101,13 +114,78 @@ func TestRun(t *testing.T) {
 				return tt.giveErr
 			}
 
-			stopSignals := func() os.Signal { return syscall.SIGINT }
+			stopSignals := func() os.Signal {
+				if tt.giveLateStop {
+					cancel()
+				}
+
+				return syscall.SIGINT
+			}
 
 			code, err := run(ctx, execute, stopSignals)
 
 			assert.Equal(t, tt.want, code)
 			// The result of the command is returned as it is, nil included.
 			assert.Equal(t, tt.giveErr, err)
+		})
+	}
+}
+
+// TestRunMain makes sure the result of the command is logged at the level its exit code
+// calls for, and not at all on a success.
+func TestRunMain(t *testing.T) {
+	t.Parallel()
+
+	const (
+		msgIncomplete = "command incomplete"
+		msgFailed     = "failed to execute"
+	)
+
+	tests := []struct {
+		name    string
+		giveErr error
+		want    int
+		// wantLog is the start of the line the result is logged with, empty for none, and
+		// wantErrLog the error attribute of that line.
+		wantLog    string
+		wantErrLog string
+	}{
+		{name: "success", want: exitOK},
+		{
+			name:       "missing records",
+			giveErr:    errMissingRecords,
+			want:       exitIncomplete,
+			wantLog:    "level=WARN msg=\"" + msgIncomplete,
+			wantErrLog: `error="operation completed with missing records: backup-id 1"`,
+		},
+		{
+			name:       "failure",
+			giveErr:    io.ErrUnexpectedEOF,
+			want:       exitFailure,
+			wantLog:    "level=ERROR msg=\"" + msgFailed,
+			wantErrLog: `error="unexpected EOF"`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var logs bytes.Buffer
+
+			logger := slog.New(slog.NewTextHandler(&logs, nil))
+			execute := func(context.Context) error { return tt.giveErr }
+
+			assert.Equal(t, tt.want, runMain(execute, logger))
+
+			if tt.wantLog == "" {
+				assert.Empty(t, logs.String())
+
+				return
+			}
+
+			assert.Contains(t, logs.String(), tt.wantLog)
+			assert.Contains(t, logs.String(), tt.wantErrLog)
 		})
 	}
 }
@@ -119,8 +197,44 @@ func TestWatchSignals_NoSignal(t *testing.T) {
 
 	var canceled atomic.Bool
 
-	stopSignals := watchSignals(func() { canceled.Store(true) })
+	stopSignals, releaseSignals := watchSignals(func() { canceled.Store(true) })
+	defer releaseSignals()
 
 	assert.Nil(t, stopSignals())
 	assert.False(t, canceled.Load())
+}
+
+// TestOnSignal makes sure a signal stops the command only while it runs: one received once
+// the command has returned neither stops it nor counts.
+func TestOnSignal(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// giveReturned closes quit before the signal is acted on.
+		giveReturned bool
+		want         os.Signal
+	}{
+		{name: "command running", want: syscall.SIGTERM},
+		{name: "command returned", giveReturned: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			quit := make(chan struct{})
+			if tt.giveReturned {
+				close(quit)
+			}
+
+			var restored, canceled bool
+
+			got := onSignal(syscall.SIGTERM, quit, func() { restored = true }, func() { canceled = true })
+
+			assert.Equal(t, tt.want, got)
+			assert.Equal(t, !tt.giveReturned, restored, "default handling restored")
+			assert.Equal(t, !tt.giveReturned, canceled, "command canceled")
+		})
+	}
 }

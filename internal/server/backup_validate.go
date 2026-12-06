@@ -30,9 +30,15 @@ import (
 	"github.com/aerospike/backup-go/pkg/server/segvalidator/streamers"
 )
 
-// msgIssuesWritten announces the file the issues found by validation were
-// written to.
-const msgIssuesWritten = "validation issues written to file"
+const (
+	// msgIssuesWritten announces the file the issues found by validation were
+	// written to.
+	msgIssuesWritten = "validation issues written to file"
+
+	// msgSampled tells that validation checked a random sample of the segments, so its
+	// result does not cover the segments outside the sample.
+	msgSampled = "validated a sample of the backup segments"
+)
 
 // errBackupInvalid is returned when validation found the backup unusable: a segment
 // that does not read back, a manifest that does not match the storage, or a commit
@@ -125,8 +131,9 @@ func (s *Service) validateBackup(ctx context.Context, streamer segvalidator.Stre
 }
 
 // finishValidation closes the issues file of a run that is over, whether it ended
-// with report or stopped with runErr, prints the report of a run that ended, and
-// points at the issues file once everything else is said.
+// with report or stopped with runErr, prints the report of a run that ended, tells
+// whether the run checked only a sample of the segments, and points at the issues file
+// once everything else is said.
 func (s *Service) finishValidation(report *sModels.ValidationReport, runErr error, issues *issuesFile) error {
 	// The validator does not close the file. It is closed before the file is named,
 	// so that it is never named while it does not hold every issue found.
@@ -140,9 +147,35 @@ func (s *Service) finishValidation(report *sModels.ValidationReport, runErr erro
 	}
 
 	logging.PrintServerValidationReport(report, issuesPath, s.backupCfg.App.LogJSON, s.logger)
+	s.logSampled(report, s.backupCfg.Validation.SampleSize)
 	s.logIssuesFile(issuesPath, report)
 
 	return errors.Join(validationOutcome(report), closeErr)
+}
+
+// logSampled tells that a run with a sampleSize other than segvalidator.CheckAll left
+// segments of the backup unchecked. A sample at least as big as the backup checks every
+// segment, so nothing is said when the run checked as many segments as the backup holds.
+func (s *Service) logSampled(report *sModels.ValidationReport, sampleSize int) {
+	if sampleSize == segvalidator.CheckAll {
+		return
+	}
+
+	known := report.TotalSegments != sModels.UnknownTotalSegments
+	if known && report.CheckedSegments >= report.TotalSegments {
+		return
+	}
+
+	attrs := make([]any, 0, 3)
+	attrs = append(attrs,
+		slog.Int("sample-size", sampleSize),
+		slog.Int64("checked-segments", report.CheckedSegments))
+
+	if known {
+		attrs = append(attrs, slog.Int64("total-segments", report.TotalSegments))
+	}
+
+	s.logger.Info(msgSampled, attrs...)
 }
 
 // logIssuesFile points at the issues file, if the run wrote one. report is nil for a

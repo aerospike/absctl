@@ -43,12 +43,16 @@ Run `absctl <command> --help` for flags and usage details.
 |------|---------|
 | `0` | The command succeeded |
 | `1` | The command failed |
-| `3` | The command completed, but records are missing from the result |
+| `3` | `snapshot-backup` completed, but the server failed to read some records, which are missing from the backup |
 | `128+N` | The command was stopped by signal `N` and exited on its own: `130` for `SIGINT` (Ctrl+C), `143` for `SIGTERM` |
 
 The first `SIGINT` or `SIGTERM` stops the command gracefully. A second one terminates the process
 with the signal itself, which a shell reports as `128+N` too. A process started with `SIGINT`
 ignored, such as a background job, ignores the second `SIGINT` as well; send `SIGTERM` instead.
+
+`backup --remove-artifacts` only cleans the backup target and runs no backup. It exits with `0` once
+the target is cleaned, and fails with `1` when combined with `--continue`, `--estimate` or output to
+standard output (`--output-file -` without object storage).
 
 ## Installation
 

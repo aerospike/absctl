@@ -36,6 +36,38 @@ type ServiceConfigCommon struct {
 	Local        *models.Local
 }
 
+// StorageKind is the storage a backup is written to or read from.
+type StorageKind int
+
+// The storages a backup can be written to or read from.
+const (
+	StorageLocal StorageKind = iota + 1
+	// StorageStd is standard output for a backup and standard input for a restore.
+	StorageStd
+	StorageAwsS3
+	StorageGcp
+	StorageAzure
+)
+
+// StorageFor returns the storage that holds file, the backup file written or read. An
+// object storage with a bucket (container) name is picked first, in the order AWS S3,
+// GCP Storage, Azure Blob, then the standard stream for a file StdPlaceholder, and a
+// local directory otherwise. With object storage, a file StdPlaceholder names an object.
+func (r *ServiceConfigCommon) StorageFor(file string) StorageKind {
+	switch {
+	case r.AwsS3 != nil && r.AwsS3.BucketName != "":
+		return StorageAwsS3
+	case r.GcpStorage != nil && r.GcpStorage.BucketName != "":
+		return StorageGcp
+	case r.AzureBlob != nil && r.AzureBlob.ContainerName != "":
+		return StorageAzure
+	case file == StdPlaceholder:
+		return StorageStd
+	default:
+		return StorageLocal
+	}
+}
+
 // NewServiceConfigCommon initializes and returns a ServiceConfigCommon
 // object with the provided configuration parameters.
 func NewServiceConfigCommon(
