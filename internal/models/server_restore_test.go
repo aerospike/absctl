@@ -35,7 +35,9 @@ const (
 	// errMsgBackupIDRepeated is the error for a backup id that is given twice.
 	errMsgBackupIDRepeated = `backup-ids must not repeat an id, got "` + testServerJobID + `" twice`
 	errMsgRequiresFuzzy    = "requires policy fuzzy"
-	errMsgRequiresStrict   = "hydrate-replica requires policy strict"
+	// testPolicyStrictUpper is the strict policy in a case the server does not take.
+	testPolicyStrictUpper = "STRICT"
+	errMsgRequiresStrict  = "hydrate-replica requires policy strict"
 	// errMsgRestorePolicy is the common part of the unknown restore policy errors.
 	errMsgRestorePolicy = `policy must be strict or fuzzy, got "`
 	// errMsgParallelDownloadThreads is the common part of the parallel download threads
@@ -47,10 +49,12 @@ const (
 
 // validServerRestore returns a cold restore with every setting at its default, as the
 // flags and the YAML config produce it: the settings of a single policy are left unset.
+// The policy, which has no default, is given.
 func validServerRestore() *ServerRestore {
 	return &ServerRestore{
 		Namespace:               testServerNamespace,
 		BackupIDs:               testServerJobID,
+		Policy:                  string(infomodels.RestorePolicyStrict),
 		ParallelDownloadThreads: DefaultServerRestoreParallelDownloadThreads,
 		ParallelWriters:         DefaultServerRestoreParallelWriters,
 		RecordsPerSecond:        DefaultServerRestoreRecordsPerSecond,
@@ -107,6 +111,41 @@ func TestServerRestore_BackupIDList(t *testing.T) {
 			restore := &ServerRestore{BackupIDs: tt.giveBackupIDs}
 
 			assert.Equal(t, tt.want, restore.BackupIDList())
+		})
+	}
+}
+
+// TestServerRestore_Validate_PolicyRequired pins down that the restore policy has no
+// default: a restore that names no policy is refused instead of being sent as the server
+// default, strict, which closes the namespace and empties it.
+func TestServerRestore_Validate_PolicyRequired(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		givePolicy string
+		wantErrMsg string
+	}{
+		{name: "empty", givePolicy: "", wantErrMsg: "policy is required"},
+		{name: "strict", givePolicy: string(infomodels.RestorePolicyStrict)},
+		{name: "strict in upper case", givePolicy: testPolicyStrictUpper},
+		{name: "fuzzy", givePolicy: string(infomodels.RestorePolicyFuzzy)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			restore := validServerRestore()
+			restore.Policy = tt.givePolicy
+
+			err := restore.Validate()
+			if tt.wantErrMsg != "" {
+				require.ErrorContains(t, err, tt.wantErrMsg)
+				return
+			}
+
+			require.NoError(t, err)
 		})
 	}
 }
@@ -947,9 +986,9 @@ func TestServerRestore_RestorePolicy(t *testing.T) {
 		givePolicy string
 		want       infomodels.RestorePolicy
 	}{
-		{name: "empty uses the server default"},
+		{name: "empty stays empty"},
 		{name: "lower case", givePolicy: "fuzzy", want: infomodels.RestorePolicyFuzzy},
-		{name: "upper case", givePolicy: "STRICT", want: infomodels.RestorePolicyStrict},
+		{name: "upper case", givePolicy: testPolicyStrictUpper, want: infomodels.RestorePolicyStrict},
 		{name: "mixed case", givePolicy: "Fuzzy", want: infomodels.RestorePolicyFuzzy},
 	}
 

@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/aerospike/absctl/internal/models"
+	servermodels "github.com/aerospike/backup-go/pkg/server/lister/models"
 	sModels "github.com/aerospike/backup-go/pkg/server/segvalidator/models"
 	"github.com/aerospike/backup-go/pkg/server/segvalidator/streamers"
 	"github.com/stretchr/testify/assert"
@@ -317,6 +318,35 @@ func TestBackupValidateChecksIssuesFileFirst(t *testing.T) {
 	err := svc.BackupValidate(t.Context())
 	require.ErrorContains(t, err, filepath.Dir(issuesPath))
 	assert.False(t, storageReached, "the storage must not be reached before the issues file is checked")
+}
+
+// TestBackupValidateRejectsForeignManifest checks that a backup whose manifest names
+// another backup, as a copied or edited manifest does, fails the command before its
+// segments are read.
+func TestBackupValidateRejectsForeignManifest(t *testing.T) {
+	t.Parallel()
+
+	manifest, err := json.Marshal(servermodels.Metadata{
+		BackupID: testForeignBackupID,
+		Status:   servermodels.BackupStatusComplete,
+	})
+	require.NoError(t, err)
+
+	svc, _ := newTestService(t)
+	svc.backupCfg.Validation = &models.ServerBackupValidate{
+		JobID:      testRequestBackupID,
+		IssuesFile: filepath.Join(t.TempDir(), testIssuesFileName),
+	}
+
+	client := &fakeManifestS3{manifest: manifest}
+	svc.metadataS3Client = func(context.Context, *models.AwsS3) (s3API, error) {
+		return client, nil
+	}
+
+	err = svc.BackupValidate(t.Context())
+	require.ErrorIs(t, err, errManifestMismatch)
+	require.ErrorContains(t, err, manifestMismatchMsg(testRequestBackupID, testForeignBackupID))
+	assert.Equal(t, []string{testRequestBackupID + testManifestSuffix}, client.keys)
 }
 
 func TestLogIssuesFile(t *testing.T) {

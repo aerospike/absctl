@@ -219,7 +219,8 @@ const (
 	DefaultRestoreApplyMetadataLast = false
 
 	// Server-specific restore. The values match the defaults of the server, except
-	// the thread counts: zero leaves them to the server default.
+	// the thread counts, where zero leaves them to the server default, and the policy,
+	// which has no default: it is required.
 
 	DefaultServerRestoreJobID                   = ""
 	DefaultServerRestorePolicy                  = ""

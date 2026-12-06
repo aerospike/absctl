@@ -375,10 +375,12 @@ func serverRestoreExampleDTO() *dto.ServerRestore {
 	ns := "source-ns1"
 	jobID := "restore-job-1"
 	path := "backup_dir"
+	policy := "strict"
 
 	r.Restore.Namespace = &ns
 	r.Restore.BackupIDs = []string{"backup-id-1", "backup-id-2"}
 	r.Restore.Path = &path
+	r.Restore.Policy = &policy
 
 	r.Progress.Namespace = &ns
 	r.Progress.JobID = &jobID

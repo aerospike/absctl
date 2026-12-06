@@ -73,7 +73,13 @@ var (
 
 // RestoreProgress reports the progress of the configured restore job, once or, with
 // Watch set, until the restore reaches a terminal state.
+//
+// It requires the Progress section of the restore configuration.
 func (s *Service) RestoreProgress(ctx context.Context) error {
+	if s.restoreCfg == nil || s.restoreCfg.Progress == nil {
+		return fmt.Errorf("failed to report restore progress: %w", errCommandConfig)
+	}
+
 	client, err := s.newInfoClient(ctx)
 	if err != nil {
 		return err
