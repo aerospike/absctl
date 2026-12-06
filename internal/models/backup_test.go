@@ -106,6 +106,15 @@ func TestValidateBackup(t *testing.T) {
 			expectedErr: "estimate with output-file or directory is not allowed",
 		},
 		{
+			name: "Estimate with remove artifacts",
+			backup: &Backup{
+				Estimate:        true,
+				RemoveArtifacts: true,
+			},
+			wantErr:     true,
+			expectedErr: "estimate with remove-artifacts is not allowed",
+		},
+		{
 			name: "Estimate with valid configuration",
 			backup: &Backup{
 				Estimate:        true,
@@ -276,6 +285,16 @@ func TestValidateBackup(t *testing.T) {
 			},
 			wantErr:     true,
 			expectedErr: "continue and remove-files are mutually exclusive, as remove-files will delete the backup files",
+		},
+		{
+			name: "Continue and remove artifacts",
+			backup: &Backup{
+				Directory:       testFile,
+				Continue:        testFile,
+				RemoveArtifacts: true,
+			},
+			wantErr:     true,
+			expectedErr: "continue and remove-artifacts are mutually exclusive, as remove-artifacts runs no backup",
 		},
 		{
 			name: "Max-records set with parallel > 1",

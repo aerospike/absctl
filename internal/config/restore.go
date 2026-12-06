@@ -68,16 +68,6 @@ func NewRestoreServiceConfig(
 	return serviceConfig, nil
 }
 
-// IsStdin checks if the restore operation should read from stdin
-// by verifying that Restore is non-nil and InputFile is StdPlaceholder.
-func (r *RestoreServiceConfig) IsStdin() bool {
-	if r.Restore != nil && r.Restore.InputFile == StdPlaceholder {
-		return true
-	}
-
-	return false
-}
-
 // Validate validates the backup configuration and returns an error if any validation fails.
 func (r *RestoreServiceConfig) Validate() error {
 	if err := r.Restore.Validate(); err != nil {

@@ -33,6 +33,7 @@ import (
 
 	"github.com/aerospike/absctl/internal/models"
 	servermodels "github.com/aerospike/backup-go/pkg/server/lister/models"
+	"github.com/aerospike/backup-go/pkg/server/segvalidator"
 	sModels "github.com/aerospike/backup-go/pkg/server/segvalidator/models"
 	"github.com/aerospike/backup-go/pkg/server/segvalidator/streamers"
 	"github.com/stretchr/testify/assert"
@@ -417,6 +418,8 @@ func TestFinishValidation(t *testing.T) {
 		wantErr    error
 		giveRunErr error
 		giveReport *sModels.ValidationReport
+		// giveSampleSize is the sample size of the run, segvalidator.CheckAll when zero.
+		giveSampleSize int
 		// give writes to the issues file, or breaks it.
 		give        func(t *testing.T, f *issuesFile)
 		name        string
@@ -430,6 +433,21 @@ func TestFinishValidation(t *testing.T) {
 			giveReport: &sModels.ValidationReport{BackupID: testValidatedBackupID, CheckedSegments: 1, ValidSegments: 1},
 			wantLogged: []string{testDryRunOKLine},
 			wantNot:    []string{msgIssuesWritten, testIssuesFileAttr},
+		},
+		{
+			// A sample is told about before the issues file, which comes last.
+			name: "run ended checking a sample",
+			give: writeIssue,
+			giveReport: &sModels.ValidationReport{
+				BackupID:        testValidatedBackupID,
+				TotalSegments:   3,
+				CheckedSegments: 1,
+				InvalidSegments: 1,
+				Issues:          1,
+			},
+			giveSampleSize: 1,
+			wantErr:        errBackupInvalid,
+			wantLogged:     []string{testDryRunBadLine, msgSampled, msgIssuesWritten},
 		},
 		{
 			name:       "run ended with issues",
@@ -489,6 +507,8 @@ func TestFinishValidation(t *testing.T) {
 
 			tt.give(t, f)
 
+			svc.backupCfg.Validation = &models.ServerBackupValidate{SampleSize: tt.giveSampleSize}
+
 			err := svc.finishValidation(tt.giveReport, tt.giveRunErr, f)
 
 			switch {
@@ -504,6 +524,92 @@ func TestFinishValidation(t *testing.T) {
 			}
 
 			for _, notWant := range tt.wantNot {
+				assert.NotContains(t, logs.String(), notWant)
+			}
+
+			if tt.giveSampleSize != 0 {
+				// The sample notice follows the report and comes before the issues file.
+				report := strings.Index(logs.String(), testDryRunLine)
+				sampled := strings.Index(logs.String(), msgSampled)
+				issuesFile := strings.Index(logs.String(), msgIssuesWritten)
+
+				require.GreaterOrEqual(t, report, 0)
+				assert.Less(t, report, sampled)
+				assert.Less(t, sampled, issuesFile)
+			}
+		})
+	}
+}
+
+func TestLogSampled(t *testing.T) {
+	t.Parallel()
+
+	const (
+		sampleSize = 2
+		checkedTwo = "checked-segments=2"
+	)
+
+	tests := []struct {
+		name           string
+		giveSampleSize int
+		giveReport     *sModels.ValidationReport
+		wantLogged     []string
+		wantNotLogged  []string
+	}{
+		{
+			name:          "every segment asked for",
+			giveReport:    &sModels.ValidationReport{TotalSegments: 5, CheckedSegments: 5},
+			wantNotLogged: []string{msgSampled},
+		},
+		{
+			name:           "sample of a bigger backup",
+			giveSampleSize: sampleSize,
+			giveReport:     &sModels.ValidationReport{TotalSegments: 5, CheckedSegments: sampleSize},
+			wantLogged:     []string{msgSampled, "sample-size=2", checkedTwo, "total-segments=5"},
+		},
+		{
+			// Every segment was asked for, so the run checked them all whatever the
+			// count of the segments says.
+			name:           "every segment asked for of a backup of unknown size",
+			giveSampleSize: segvalidator.CheckAll,
+			giveReport: &sModels.ValidationReport{
+				TotalSegments:   sModels.UnknownTotalSegments,
+				CheckedSegments: sampleSize,
+			},
+			wantNotLogged: []string{msgSampled},
+		},
+		{
+			// A sample as big as the backup checked every segment.
+			name:           "sample covering the backup",
+			giveSampleSize: sampleSize,
+			giveReport:     &sModels.ValidationReport{TotalSegments: 1, CheckedSegments: 1},
+			wantNotLogged:  []string{msgSampled},
+		},
+		{
+			// Without a count of the segments, the run cannot tell that it checked them all.
+			name:           "sample of a backup of unknown size",
+			giveSampleSize: sampleSize,
+			giveReport: &sModels.ValidationReport{
+				TotalSegments:   sModels.UnknownTotalSegments,
+				CheckedSegments: sampleSize,
+			},
+			wantLogged:    []string{msgSampled, checkedTwo},
+			wantNotLogged: []string{"total-segments"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc, logs := newTestService(t)
+			svc.logSampled(tt.giveReport, tt.giveSampleSize)
+
+			for _, want := range tt.wantLogged {
+				assert.Contains(t, logs.String(), want)
+			}
+
+			for _, notWant := range tt.wantNotLogged {
 				assert.NotContains(t, logs.String(), notWant)
 			}
 		})

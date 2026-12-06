@@ -103,8 +103,8 @@ func NewReader(
 		slog.String("directory-list", directoryList),
 	)
 
-	switch {
-	case cfg.AwsS3 != nil && cfg.AwsS3.BucketName != "":
+	switch cfg.StorageFor(inputFile) {
+	case config.StorageAwsS3:
 		defer logger.Info("initialized AWS storage reader",
 			slog.String("bucket", cfg.AwsS3.BucketName),
 			slog.String("access-tier", cfg.AwsS3.AccessTier),
@@ -112,14 +112,14 @@ func NewReader(
 		)
 
 		return newS3Reader(ctx, cfg.AwsS3, opts)
-	case cfg.GcpStorage != nil && cfg.GcpStorage.BucketName != "":
+	case config.StorageGcp:
 		defer logger.Info("initialized GCP storage reader",
 			slog.String("bucket", cfg.GcpStorage.BucketName),
 			slog.String("endpoint", models.RedactEndpoint(cfg.GcpStorage.Endpoint)),
 		)
 
 		return newGcpReader(ctx, cfg.GcpStorage, opts)
-	case cfg.AzureBlob != nil && cfg.AzureBlob.ContainerName != "":
+	case config.StorageAzure:
 		defer logger.Info("initialized Azure storage reader",
 			slog.String("container", cfg.AzureBlob.ContainerName),
 			slog.String("access-tier", cfg.AzureBlob.AccessTier),
@@ -127,7 +127,7 @@ func NewReader(
 		)
 
 		return newAzureReader(ctx, cfg.AzureBlob, opts)
-	case inputFile == config.StdPlaceholder:
+	case config.StorageStd:
 		defer logger.Info("initialized standard input reader")
 		return newStdReader(ctx, stdBufferSize)
 	default:

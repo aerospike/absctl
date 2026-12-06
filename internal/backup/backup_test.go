@@ -314,6 +314,29 @@ func TestNewService_ErrorReleasesStorage(t *testing.T) {
 	}
 }
 
+// TestNewService_RemoveArtifacts makes sure --remove-artifacts cleans the target and
+// tells the caller, with models.ErrArtifactsRemoved, that no backup is to be run.
+func TestNewService_RemoveArtifacts(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	artifact := path.Join(dir, "data"+asb.Extension)
+	require.NoError(t, os.WriteFile(artifact, testutil.NewBackupFile(t, testNamespace, testSet), 0o600))
+
+	cfg := newBackupCfg(&models.Backup{
+		Directory:       dir,
+		Namespace:       testNamespace,
+		Parallel:        1,
+		RemoveArtifacts: true,
+	})
+	cfg.Local = &models.Local{}
+
+	svc, err := NewService(t.Context(), cfg, quietLogger())
+	require.ErrorIs(t, err, models.ErrArtifactsRemoved)
+	assert.Nil(t, svc)
+	assert.NoFileExists(t, artifact)
+}
+
 // closedHostPort returns a local address nothing listens on, so a connect to it is refused.
 func closedHostPort(t *testing.T) *client.HostTLSPort {
 	t.Helper()

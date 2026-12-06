@@ -400,6 +400,9 @@ func TestJobWatchRunCanceled(t *testing.T) {
 	tests := []struct {
 		name    string
 		answers []watchAnswer
+		// unseen is the number of lookups the job is given to turn up, zero for
+		// startedJobConfirmations.
+		unseen int
 	}{
 		{
 			name: "while the job is missing",
@@ -408,14 +411,25 @@ func TestJobWatchRunCanceled(t *testing.T) {
 			name:    "while waiting for the next poll",
 			answers: []watchAnswer{{status: testWatchRunning}},
 		},
+		{
+			// A lookup cut short by the stop does not find the job missing: counted, this
+			// miss would be the last one and end the watch as a missing job.
+			name:   "on the miss that would end the watch",
+			unseen: 1,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			unseen := tt.unseen
+			if unseen == 0 {
+				unseen = startedJobConfirmations
+			}
+
 			r := &watchRecorder{answers: tt.answers}
-			w := newTestWatch(r, startedJobConfirmations)
+			w := newTestWatch(r, unseen)
 			// Intervals longer than the test would tolerate: only the cancellation can
 			// end this wait.
 			w.gapInterval = time.Minute

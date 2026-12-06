@@ -53,8 +53,9 @@ type Service struct {
 
 // NewService initializes and returns a new Service instance,
 // configuring all necessary components for a backup process.
-// It returns a nil Service without an error if the backup was launched
-// with --remove-artifacts and no backup should run.
+// If the backup was launched with --remove-artifacts, it returns
+// models.ErrArtifactsRemoved and no Service once the target is cleaned:
+// no backup is to be run.
 // The caller owns the returned Service and must close it.
 func NewService(
 	ctx context.Context,
@@ -84,11 +85,6 @@ func NewService(
 		svc.writer, err = storage.NewBackupWriter(ctx, cfg, logger)
 		if err != nil {
 			return nil, err
-		}
-
-		// For --remove-artifacts we shouldn't start backup.
-		if svc.writer == nil {
-			return nil, nil
 		}
 	}
 

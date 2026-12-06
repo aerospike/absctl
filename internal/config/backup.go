@@ -15,6 +15,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"path"
@@ -90,16 +91,33 @@ func (b *BackupServiceConfig) ShouldInitWriter() bool {
 	return !b.Backup.Estimate
 }
 
-// IsStdout checks if the backup operation should write to stdout
-// by verifying that Backup is non-nil and OutputFile is StdPlaceholder.
+// errRemoveArtifactsStdout is returned for --remove-artifacts with output to standard
+// output: it holds no backup files, so the command would remove nothing and run no backup.
+var errRemoveArtifactsStdout = errors.New("remove-artifacts is not allowed with output to standard output")
+
+// Storage returns the storage the backup is written to, see StorageFor.
+func (b *BackupServiceConfig) Storage() StorageKind {
+	var file string
+	if b.Backup != nil {
+		file = b.Backup.OutputFile
+	}
+
+	return b.StorageFor(file)
+}
+
+// IsStdout reports whether the backup is written to standard output, see Storage.
 func (b *BackupServiceConfig) IsStdout() bool {
-	return b.Backup != nil && b.Backup.OutputFile == StdPlaceholder
+	return b.Storage() == StorageStd
 }
 
 // Validate validates the backup configuration and returns an error if any validation fails.
 func (b *BackupServiceConfig) Validate() error {
 	if err := b.Backup.Validate(); err != nil {
 		return err
+	}
+
+	if b.IsStdout() && b.Backup.RemoveArtifacts {
+		return errRemoveArtifactsStdout
 	}
 
 	if err := b.ServiceConfigCommon.Validate(true); err != nil {

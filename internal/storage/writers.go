@@ -34,9 +34,9 @@ import (
 // NewBackupWriter initializes and returns a Writer
 // based on the provided parameters or cleans up artifacts if required.
 // The caller owns the returned writer and must close it.
-// It returns a nil writer without an error if the backup was launched
-// with --remove-artifacts: the target is cleaned during writer initialization,
-// the writer is released at once and no further work is needed.
+// If the backup was launched with --remove-artifacts, it returns
+// models.ErrArtifactsRemoved and no writer: the target is cleaned during writer
+// initialization, the writer is released at once and no further work is needed.
 func NewBackupWriter(
 	ctx context.Context,
 	params *config.BackupServiceConfig,
@@ -48,7 +48,7 @@ func NewBackupWriter(
 	}
 
 	// If backup was launched with --remove-artifacts, the folder is cleaned
-	// on writer initialization, so we return nil to signal the caller to exit.
+	// on writer initialization, so the caller is told that the command is done.
 	if params.Backup != nil && params.Backup.RemoveArtifacts {
 		// The artifacts are already removed. A storage client that fails to release
 		// cannot undo that, so the failure is logged rather than returned.
@@ -56,7 +56,7 @@ func NewBackupWriter(
 			logger.Warn("failed to release backup writer", slog.Any("error", err))
 		}
 
-		return nil, nil
+		return nil, models.ErrArtifactsRemoved
 	}
 
 	return writer, nil
@@ -89,8 +89,8 @@ func newWriter(
 		slog.Bool("continue-backup", continueBackup),
 	)
 
-	switch {
-	case params.AwsS3 != nil && params.AwsS3.BucketName != "":
+	switch params.Storage() {
+	case config.StorageAwsS3:
 		defer logger.Info("initialized AWS storage writer",
 			slog.String("bucket", params.AwsS3.BucketName),
 			slog.String("storage-class", params.AwsS3.StorageClass),
@@ -99,7 +99,7 @@ func newWriter(
 		)
 
 		return newS3Writer(ctx, params.AwsS3, opts)
-	case params.GcpStorage != nil && params.GcpStorage.BucketName != "":
+	case config.StorageGcp:
 		defer logger.Info("initialized GCP storage writer",
 			slog.String("bucket", params.GcpStorage.BucketName),
 			slog.Int("chunk-size", params.GcpStorage.ChunkSize),
@@ -107,7 +107,7 @@ func newWriter(
 		)
 
 		return newGcpWriter(ctx, params.GcpStorage, opts)
-	case params.AzureBlob != nil && params.AzureBlob.ContainerName != "":
+	case config.StorageAzure:
 		defer logger.Info("initialized Azure storage writer",
 			slog.String("container", params.AzureBlob.ContainerName),
 			slog.String("access-tier", params.AzureBlob.AccessTier),
@@ -116,7 +116,7 @@ func newWriter(
 		)
 
 		return newAzureWriter(ctx, params.AzureBlob, opts)
-	case params.IsStdout():
+	case config.StorageStd:
 		defer logger.Info("initialized standard output writer")
 		return newStdWriter(ctx, params.Backup.StdBufferSize)
 	default:

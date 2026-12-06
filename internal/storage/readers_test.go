@@ -166,6 +166,17 @@ func TestNewS3Reader(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, reader)
 	assert.Equal(t, testS3Type, reader.GetType())
+
+	// With object storage, the standard stream placeholder names an object.
+	reader, err = NewReader(
+		ctx,
+		params,
+		"", config.StdPlaceholder, "", "", 0,
+		false,
+		logger,
+	)
+	require.NoError(t, err)
+	assert.Equal(t, testS3Type, reader.GetType())
 }
 
 func createTmpFileS3(ctx context.Context, client *s3.Client, dir, fileName string) error {
@@ -237,6 +248,17 @@ func TestNewGcpReader(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.NotNil(t, reader)
+	assert.Equal(t, testGcpType, reader.GetType())
+
+	// With object storage, the standard stream placeholder names an object.
+	reader, err = NewReader(
+		ctx,
+		params,
+		"", config.StdPlaceholder, "", "", 0,
+		false,
+		logger,
+	)
+	require.NoError(t, err)
 	assert.Equal(t, testGcpType, reader.GetType())
 }
 
@@ -317,6 +339,17 @@ func TestNewAzureReader(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.NotNil(t, reader)
+	assert.Equal(t, testAzureType, reader.GetType())
+
+	// With object storage, the standard stream placeholder names an object.
+	reader, err = NewReader(
+		ctx,
+		params,
+		"", config.StdPlaceholder, "", "", 0,
+		false,
+		logger,
+	)
+	require.NoError(t, err)
 	assert.Equal(t, testAzureType, reader.GetType())
 }
 

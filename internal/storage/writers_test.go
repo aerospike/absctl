@@ -140,6 +140,13 @@ func TestNewS3Writer(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, writer)
 	assert.Equal(t, testS3Type, writer.GetType())
+
+	// With object storage, the standard stream placeholder names an object.
+	params.Backup.OutputFile = config.StdPlaceholder
+
+	writer, err = newWriter(ctx, params, slog.Default())
+	require.NoError(t, err)
+	assert.Equal(t, testS3Type, writer.GetType())
 }
 
 func TestGcpWriter(t *testing.T) {
@@ -186,6 +193,13 @@ func TestGcpWriter(t *testing.T) {
 	writer, err = newWriter(ctx, params, slog.Default())
 	require.NoError(t, err)
 	assert.NotNil(t, writer)
+	assert.Equal(t, testGcpType, writer.GetType())
+
+	// With object storage, the standard stream placeholder names an object.
+	params.Backup.OutputFile = config.StdPlaceholder
+
+	writer, err = newWriter(ctx, params, slog.Default())
+	require.NoError(t, err)
 	assert.Equal(t, testGcpType, writer.GetType())
 }
 
@@ -257,6 +271,13 @@ func TestAzureWriter(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, writer)
 	assert.Equal(t, testAzureType, writer.GetType())
+
+	// With object storage, the standard stream placeholder names an object.
+	params.Backup.OutputFile = config.StdPlaceholder
+
+	writer, err = newWriter(ctx, params, slog.Default())
+	require.NoError(t, err)
+	assert.Equal(t, testAzureType, writer.GetType())
 }
 
 func createAzureContainer() error {
@@ -299,7 +320,7 @@ func TestNewBackupWriter_LocalSuccess(t *testing.T) {
 	assert.Equal(t, testLocalType, writer.GetType())
 }
 
-func TestNewBackupWriter_RemoveArtifactsReturnsNil(t *testing.T) {
+func TestNewBackupWriter_RemoveArtifactsReturnsSentinel(t *testing.T) {
 	t.Parallel()
 
 	params := &config.BackupServiceConfig{
@@ -314,7 +335,7 @@ func TestNewBackupWriter_RemoveArtifactsReturnsNil(t *testing.T) {
 	}
 
 	writer, err := NewBackupWriter(t.Context(), params, slog.Default())
-	require.NoError(t, err)
+	require.ErrorIs(t, err, models.ErrArtifactsRemoved)
 	assert.Nil(t, writer)
 }
 

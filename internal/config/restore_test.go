@@ -59,60 +59,6 @@ func TestNewRestoreServiceConfig_WithoutConfigFile(t *testing.T) {
 	require.ErrorContains(t, err, "input file or directory required")
 }
 
-func TestRestoreServiceConfig_IsStdin(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		config   *RestoreServiceConfig
-		expected bool
-	}{
-		{
-			name: "restore is nil",
-			config: &RestoreServiceConfig{
-				Restore: nil,
-			},
-			expected: false,
-		},
-		{
-			name: "input file is StdPlaceholder",
-			config: &RestoreServiceConfig{
-				Restore: &models.Restore{
-					InputFile: StdPlaceholder,
-				},
-			},
-			expected: true,
-		},
-		{
-			name: "input file is regular file path",
-			config: &RestoreServiceConfig{
-				Restore: &models.Restore{
-					InputFile: "/path/to/file",
-				},
-			},
-			expected: false,
-		},
-		{
-			name: "input file is empty string",
-			config: &RestoreServiceConfig{
-				Restore: &models.Restore{
-					InputFile: "",
-				},
-			},
-			expected: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			result := tt.config.IsStdin()
-			assert.Equal(t, tt.expected, result)
-		})
-	}
-}
-
 func TestNewRestoreConfig_DefaultValues(t *testing.T) {
 	t.Parallel()
 
