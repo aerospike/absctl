@@ -160,7 +160,12 @@ func (s *Service) reportBackupProgress(
 			detected := detectedEnd(now, w.gapSince, sawRunning, completionStates[lastState])
 			times := finishedJobTimes(status.StartTime, status.FinishTime, detected)
 
-			return true, 0, s.printBackupReport(ctx, l, jobID, times)
+			// The records the job failed to read are reported after the backup report,
+			// which is printed whatever their count.
+			return true, 0, errors.Join(
+				s.printBackupReport(ctx, l, jobID, times),
+				missingRecordsError(jobID, status),
+			)
 		case infomodels.BackupStateFailed:
 			return true, 0, terminalStateError(errBackupFailed, jobID, status.ErrorReason)
 		case infomodels.BackupStateAborted:
@@ -177,6 +182,19 @@ func (s *Service) reportBackupProgress(
 	}
 
 	return w.run(ctx)
+}
+
+// missingRecordsError returns models.ErrIncomplete for a complete backup job that failed
+// to read some records: the backup is usable, but those records are missing from it. It
+// returns nil when the job read them all. Only the status of a job read in its complete
+// state is checked: the counter is final only then, and the manifest does not hold it.
+func missingRecordsError(jobID string, status *infomodels.ResponseBackupState) error {
+	if status.RecsReadFailed == 0 {
+		return nil
+	}
+
+	return fmt.Errorf("%w: backup-id %s, records-read-failed %d",
+		models.ErrIncomplete, jobID, status.RecsReadFailed)
 }
 
 // newBackupWatch returns the watch of the backup job jobID, with everything but what

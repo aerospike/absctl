@@ -258,7 +258,7 @@ func TestStorageRelease(t *testing.T) {
 					Backup:              &models.Backup{Directory: releaseEmptyDir, RemoveArtifacts: true},
 					ServiceConfigCommon: common,
 				}, quietLogger())
-				require.NoError(t, err)
+				require.ErrorIs(t, err, models.ErrArtifactsRemoved)
 				require.Nil(t, w)
 
 				return nil

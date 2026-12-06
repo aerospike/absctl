@@ -15,10 +15,16 @@
 package scan
 
 import (
+	"bytes"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/aerospike/absctl/internal/config"
 	"github.com/aerospike/absctl/internal/flags"
+	"github.com/aerospike/absctl/internal/models"
 	"github.com/aerospike/absctl/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -118,4 +124,33 @@ func TestNewBackupHelpFunction_Output(t *testing.T) {
 	out, _ := testutil.CaptureOutput(t, helpFn)
 	assert.Contains(t, out, textWelcomeMessageBackup)
 	assert.Contains(t, out, strings.Repeat("-", len(textWelcomeMessageBackup)))
+}
+
+// TestBackupRunner_RunServiceRemoveArtifacts makes sure a --remove-artifacts run that
+// cleaned the target ends the command as a success.
+func TestBackupRunner_RunServiceRemoveArtifacts(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	artifact := filepath.Join(dir, "data.asb")
+	require.NoError(t, os.WriteFile(artifact, nil, 0o600))
+
+	cfg := &config.BackupServiceConfig{
+		App:         &models.App{},
+		Compression: &models.Compression{},
+		Local:       &models.Local{},
+		Backup: &models.Backup{
+			Directory:       dir,
+			Namespace:       "test",
+			Parallel:        1,
+			RemoveArtifacts: true,
+		},
+	}
+
+	var logs bytes.Buffer
+
+	err := (&backupRunner{}).RunService(t.Context(), cfg, slog.New(slog.NewTextHandler(&logs, nil)))
+	require.NoError(t, err)
+	assert.NoFileExists(t, artifact)
+	assert.Contains(t, logs.String(), "backup artifacts removed")
 }

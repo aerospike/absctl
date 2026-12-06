@@ -193,6 +193,10 @@ func (w *jobWatch[S]) run(ctx context.Context) error {
 		switch {
 		case err != nil && !errors.Is(err, asinfo.ErrNotFound):
 			return err
+		case err != nil && ctx.Err() != nil:
+			// A lookup cut short by the command being stopped did not find the job
+			// missing: the miss is not counted, and the stop ends the watch.
+			return ctx.Err()
 		case err != nil:
 			misses++
 

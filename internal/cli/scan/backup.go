@@ -16,6 +16,7 @@ package scan
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
@@ -24,6 +25,7 @@ import (
 	"github.com/aerospike/absctl/internal/backup"
 	"github.com/aerospike/absctl/internal/config"
 	"github.com/aerospike/absctl/internal/flags"
+	"github.com/aerospike/absctl/internal/models"
 	"github.com/aerospike/absctl/internal/subcmd"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -134,14 +136,16 @@ func (r *backupRunner) RunService(ctx context.Context, cfg subcmd.ServiceConfig,
 	}
 
 	svc, err := backup.NewService(ctx, backupCfg, logger)
-	if err != nil {
-		return fmt.Errorf("backup initialization failed: %w", err)
-	}
 
-	// A nil service means --remove-artifacts was requested:
-	// the target was cleaned during initialization, nothing to run.
-	if svc == nil {
+	switch {
+	case errors.Is(err, models.ErrArtifactsRemoved):
+		// --remove-artifacts was requested: the target was cleaned during
+		// initialization, and there is nothing to run.
+		logger.Info("backup artifacts removed")
+
 		return nil
+	case err != nil:
+		return fmt.Errorf("backup initialization failed: %w", err)
 	}
 
 	defer svc.Close()

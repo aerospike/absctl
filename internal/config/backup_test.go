@@ -86,6 +86,46 @@ func TestNewBackupServiceConfig_WithoutConfigFile(t *testing.T) {
 	require.ErrorContains(t, err, "must specify either estimate, output-file or directory")
 }
 
+func TestBackupServiceConfig_ValidateRemoveArtifacts(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		giveOutput string
+		// giveBucket sets an S3 bucket, which the writer picks over standard output.
+		giveBucket string
+		wantErr    bool
+	}{
+		{name: "standard output", giveOutput: StdPlaceholder, wantErr: true},
+		{name: "output file", giveOutput: "backup.asb"},
+		{name: "object named like standard output", giveOutput: StdPlaceholder, giveBucket: "backups"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := &BackupServiceConfig{
+				Backup: &models.Backup{
+					Namespace:       "test",
+					OutputFile:      tt.giveOutput,
+					RemoveArtifacts: true,
+				},
+				AwsS3: &models.AwsS3{BucketName: tt.giveBucket},
+			}
+
+			err := cfg.Validate()
+			if tt.wantErr {
+				require.ErrorIs(t, err, errRemoveArtifactsStdout)
+
+				return
+			}
+
+			assert.NotErrorIs(t, err, errRemoveArtifactsStdout)
+		})
+	}
+}
+
 func TestBackupServiceConfig_IsContinue(t *testing.T) {
 	t.Parallel()
 
@@ -199,6 +239,16 @@ func TestBackupServiceConfig_IsStdout(t *testing.T) {
 				},
 			},
 			expected: true,
+		},
+		{
+			name: "output file is StdPlaceholder with object storage",
+			config: &BackupServiceConfig{
+				Backup: &models.Backup{
+					OutputFile: StdPlaceholder,
+				},
+				AzureBlob: &models.AzureBlob{ContainerName: "backups"},
+			},
+			expected: false,
 		},
 		{
 			name: "output file is regular path",

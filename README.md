@@ -37,6 +37,19 @@ absctl [command] [flags]
 
 Run `absctl <command> --help` for flags and usage details.
 
+### Exit Codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | The command succeeded |
+| `1` | The command failed |
+| `3` | The command completed, but records are missing from the result |
+| `128+N` | The command was stopped by signal `N` and exited on its own: `130` for `SIGINT` (Ctrl+C), `143` for `SIGTERM` |
+
+The first `SIGINT` or `SIGTERM` stops the command gracefully. A second one terminates the process
+with the signal itself, which a shell reports as `128+N` too. A process started with `SIGINT`
+ignored, such as a background job, ignores the second `SIGINT` as well; send `SIGTERM` instead.
+
 ## Installation
 
 `absctl` ships as DEB and RPM packages and a macOS `.pkg` installer, attached to each

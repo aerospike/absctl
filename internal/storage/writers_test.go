@@ -299,7 +299,7 @@ func TestNewBackupWriter_LocalSuccess(t *testing.T) {
 	assert.Equal(t, testLocalType, writer.GetType())
 }
 
-func TestNewBackupWriter_RemoveArtifactsReturnsNil(t *testing.T) {
+func TestNewBackupWriter_RemoveArtifactsReturnsSentinel(t *testing.T) {
 	t.Parallel()
 
 	params := &config.BackupServiceConfig{
@@ -314,7 +314,7 @@ func TestNewBackupWriter_RemoveArtifactsReturnsNil(t *testing.T) {
 	}
 
 	writer, err := NewBackupWriter(t.Context(), params, slog.Default())
-	require.NoError(t, err)
+	require.ErrorIs(t, err, models.ErrArtifactsRemoved)
 	assert.Nil(t, writer)
 }
 

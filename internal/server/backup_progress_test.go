@@ -33,6 +33,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	// testRecsReadFailed is the number of records a complete job failed to read, and
+	// testRecsReadFailedMsg how the error of the command counts them.
+	testRecsReadFailed    = 5
+	testRecsReadFailedMsg = "records-read-failed 5"
+)
+
 // fakeMetadataGetter answers "not found" a given number of times before it either
 // returns the manifest or fails permanently.
 type fakeMetadataGetter struct {
@@ -72,16 +79,26 @@ func TestServiceReportBackupProgress(t *testing.T) {
 	midBackup := testStatus(infomodels.BackupStateIncrScanActive, 95)
 	logStartTime := "start-time=" + midBackup.StartTime.Format("2006-01-02T15:04:05.000Z07:00")
 
+	// completeWithFailedReads is a complete job that could not read some records, and
+	// drainingWithFailedReads one that had failed to read some before it vanished.
+	completeWithFailedReads := testFinishedStatus(infomodels.BackupStateComplete, 100)
+	completeWithFailedReads.RecsReadFailed = testRecsReadFailed
+	drainingWithFailedReads := testStatus(infomodels.BackupStateFinalDraining, 97)
+	drainingWithFailedReads.RecsReadFailed = testRecsReadFailed
+
 	tests := []struct {
-		name        string
-		mode        progressMode
-		answers     []statusAnswer
-		metadata    *fakeMetadataGetter
-		wantErr     error
-		wantErrMsg  string
-		wantCalls   int
-		wantLogs    []string
-		notWantLogs []string
+		name       string
+		mode       progressMode
+		answers    []statusAnswer
+		metadata   *fakeMetadataGetter
+		wantErr    error
+		wantErrMsg string
+		// wantIncomplete tells that the error is models.ErrIncomplete alone, which the
+		// process exits with a code of its own for.
+		wantIncomplete bool
+		wantCalls      int
+		wantLogs       []string
+		notWantLogs    []string
 	}{
 		{
 			// The cluster reports both ends of a finished job, so the report can say
@@ -275,6 +292,58 @@ func TestServiceReportBackupProgress(t *testing.T) {
 			wantLogs:  []string{logBackupReport},
 		},
 		{
+			// The backup is usable, so its report is printed, but the records the job
+			// could not read are missing from it: the command must not end as a success.
+			name:           "fails as incomplete on a complete backup that failed to read records",
+			mode:           followJob,
+			answers:        []statusAnswer{{status: completeWithFailedReads}},
+			wantErr:        models.ErrIncomplete,
+			wantErrMsg:     testRecsReadFailedMsg,
+			wantIncomplete: true,
+			wantCalls:      1,
+			wantLogs:       []string{logBackupReport},
+		},
+		{
+			name:           "fails as incomplete on a started backup that failed to read records",
+			mode:           followStartedJob,
+			answers:        []statusAnswer{{status: completeWithFailedReads}},
+			wantErr:        models.ErrIncomplete,
+			wantIncomplete: true,
+			wantCalls:      1,
+			wantLogs:       []string{logBackupReport},
+		},
+		{
+			name:           "fails as incomplete when a single report finds failed reads",
+			mode:           reportOnce,
+			answers:        []statusAnswer{{status: completeWithFailedReads}},
+			wantErr:        models.ErrIncomplete,
+			wantIncomplete: true,
+			wantCalls:      1,
+			wantLogs:       []string{logBackupReport},
+		},
+		{
+			// A report that cannot be printed is a failure of its own, which the missing
+			// records must not hide.
+			name:      "keeps a report failure of a complete backup that failed to read records",
+			mode:      followJob,
+			answers:   []statusAnswer{{status: completeWithFailedReads}},
+			metadata:  &fakeMetadataGetter{err: errBoom},
+			wantErr:   errBoom,
+			wantCalls: 1,
+		},
+		{
+			// Only a status read in the complete state holds the final count, and the
+			// manifest holds none, so a job that vanished on completion is not checked.
+			name: "does not check the failed reads of a job vanished on completion",
+			mode: followJob,
+			answers: append(
+				[]statusAnswer{{status: drainingWithFailedReads}},
+				repeatNotFound(vanishedJobConfirmations)...,
+			),
+			wantCalls: vanishedJobConfirmations + 1,
+			wantLogs:  []string{logBackupReport},
+		},
+		{
 			name:      "fails on a failed backup",
 			mode:      followJob,
 			answers:   []statusAnswer{{status: testStatus(infomodels.BackupStateFailed, 42)}},
@@ -355,6 +424,8 @@ func TestServiceReportBackupProgress(t *testing.T) {
 			if tt.wantErrMsg != "" {
 				require.ErrorContains(t, err, tt.wantErrMsg)
 			}
+
+			assert.Equal(t, tt.wantIncomplete, models.IsIncomplete(err))
 
 			assert.Equal(t, tt.wantCalls, status.calls)
 

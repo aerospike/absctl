@@ -118,6 +118,10 @@ func (b *Backup) Validate() error {
 		return fmt.Errorf("continue and remove-files are mutually exclusive, as remove-files will delete the backup files")
 	}
 
+	if b.Continue != "" && b.RemoveArtifacts {
+		return fmt.Errorf("continue and remove-artifacts are mutually exclusive, as remove-artifacts runs no backup")
+	}
+
 	if b.MaxRecords != 0 && b.Parallel != 1 {
 		return fmt.Errorf("max-records must be used with parallel = 1")
 	}
@@ -136,6 +140,10 @@ func (b *Backup) Validate() error {
 		// For estimate directory or file must not be set.
 		if b.OutputFile != "" || b.Directory != "" {
 			return fmt.Errorf("estimate with output-file or directory is not allowed")
+		}
+		// Estimate writes nothing, so there are no artifacts to remove.
+		if b.RemoveArtifacts {
+			return fmt.Errorf("estimate with remove-artifacts is not allowed")
 		}
 		// Check estimate samples size.
 		if b.EstimateSamples < 0 {
