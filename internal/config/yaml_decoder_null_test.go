@@ -15,6 +15,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/aerospike/absctl/internal/config/dto"
@@ -276,21 +277,63 @@ func TestDecodeRestoreServiceConfig_Seeds(t *testing.T) {
 	}
 }
 
-// TestDecodeServerRestoreServiceConfig_NullPolicySettingStaysUnset checks that a
-// null policy setting, which has no default in the DTO, stays unset, so it is not
-// sent and the server applies its default.
-func TestDecodeServerRestoreServiceConfig_NullPolicySettingStaysUnset(t *testing.T) {
+// TestDecodeServerRestoreServiceConfig_NullSettingStaysUnset checks, for every key of
+// the snapshot-restore schema that has no default, that a null value leaves the
+// setting unset, so it is not sent and the server applies its default.
+func TestDecodeServerRestoreServiceConfig_NullSettingStaysUnset(t *testing.T) {
 	t.Parallel()
 
-	filename := createTempFile(t, nullKeysFilename,
-		"restore:\n  namespace: test\n  hydrate-replica: ~\n  max-inflight: ~\n")
+	paths := nullLeafPaths(t, dto.DefaultServerRestore())
+	require.NotEmpty(t, paths)
 
-	cfg, err := DecodeServerRestoreServiceConfig(t.Context(), filename, ServerRestoreCommandStart)
+	want, err := dtoToServerRestoreServiceConfig(dto.DefaultServerRestore(), ServerRestoreCommandStart)
 	require.NoError(t, err)
-	require.NotNil(t, cfg.Start)
 
-	assert.Nil(t, cfg.Start.HydrateReplica)
-	assert.Nil(t, cfg.Start.MaxInflight)
+	for _, path := range paths {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+
+			filename := createTempFile(t, nullKeysFilename, nullKeyDocument(path))
+
+			decoded, err := decodeWithDefaults(filename, dto.DefaultServerRestore)
+			require.NoError(t, err)
+			assert.Contains(t, nullLeafPaths(t, decoded), path, "the decoded key is not null")
+
+			got, err := DecodeServerRestoreServiceConfig(t.Context(), filename, ServerRestoreCommandStart)
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
+// nullLeafPaths returns the dot paths of the keys of schema that are not sections and
+// hold null.
+func nullLeafPaths(t *testing.T, schema any) []string {
+	t.Helper()
+
+	var doc yaml.Node
+	require.NoError(t, doc.Encode(schema))
+
+	var paths []string
+
+	testutil.WalkYAMLLeaves(&doc, func(path string, _, value *yaml.Node) {
+		if value.Tag == nullNode().Tag {
+			paths = append(paths, path)
+		}
+	})
+
+	return paths
+}
+
+// nullKeyDocument returns a YAML document that sets the key at the dot path to null.
+func nullKeyDocument(path string) string {
+	var b strings.Builder
+
+	for i, name := range strings.Split(path, ".") {
+		b.WriteString(strings.Repeat("  ", i) + name + ":\n")
+	}
+
+	return strings.TrimSuffix(b.String(), "\n") + " ~\n"
 }
 
 // allKeysNull returns schema encoded as YAML with every key that is not a section

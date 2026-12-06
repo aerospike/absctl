@@ -157,10 +157,21 @@ func TestScanSchemaNullKeyShowsNoServerDefault(t *testing.T) {
 	example := backupExampleDTO()
 	example.Backup.Parallel = nil
 
-	content, err := encodeScanYAML(example, buildSections(opBackup, flags.OperationBackup))
+	content, err := encodeAnnotatedYAML(example, buildSections(opBackup, flags.OperationBackup),
+		false /* serverDefaults */)
 	require.NoError(t, err)
 	require.Contains(t, content, "parallel: null")
 	assert.NotContains(t, content, serverDefaultPrefix)
+}
+
+// TestGenerateYAMLContent_UnknownOperation checks that an unknown operation is
+// rejected instead of encoding an empty schema.
+func TestGenerateYAMLContent_UnknownOperation(t *testing.T) {
+	t.Parallel()
+
+	content, err := generateYAMLContent("unknown", buildSections(opBackup, flags.OperationBackup))
+	require.ErrorContains(t, err, `unknown scan operation "unknown"`)
+	assert.Empty(t, content)
 }
 
 // TestYAMLCommentText checks that a comment names the server default only for a null

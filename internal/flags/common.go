@@ -167,7 +167,7 @@ func (f *Common) NewFlagSet() *pflag.FlagSet {
 		"Socket timeout (in ms). If 0, the value for --total-timeout is used.\n"+
 			"If both this and --total-timeout are 0, there is no socket idle time limit.")
 
-	flagSet.Int64Var(&f.fields.Bandwidth, "nice",
+	flagSet.Int64Var(&f.fields.Bandwidth, FlagNice,
 		models.DefaultCommonBandwidth,
 		"The limits for read/write storage bandwidth in MiB/s.\n"+
 			"Default is 0 (no limit).")

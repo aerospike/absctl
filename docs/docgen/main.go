@@ -248,7 +248,7 @@ func buildSections(operation string, opID flags.Operation) []docSection {
 		flagSets[flagSections[i].Kind] = flagSections[i].FlagSet
 	}
 
-	if f := flagSets[dto.FlagSectionCommon].Lookup("nice"); f != nil {
+	if f := flagSets[dto.FlagSectionCommon].Lookup(flags.FlagNice); f != nil {
 		f.Deprecated = "use --bandwidth instead"
 		f.Hidden = false
 	}
@@ -490,14 +490,11 @@ func generateYAMLContent(operation string, sections []docSection) (string, error
 		exampleDTO = backupExampleDTO()
 	case opRestore:
 		exampleDTO = restoreExampleDTO()
+	default:
+		return "", fmt.Errorf("unknown scan operation %q", operation)
 	}
 
-	return encodeScanYAML(exampleDTO, sections)
-}
-
-// encodeScanYAML encodes the example DTO of a scan command. A scan setting is applied
-// by absctl itself, so the schema names no server default.
-func encodeScanYAML(exampleDTO any, sections []docSection) (string, error) {
+	// A scan setting is applied by absctl itself, so the schema names no server default.
 	return encodeAnnotatedYAML(exampleDTO, sections, false /* serverDefaults */)
 }
 

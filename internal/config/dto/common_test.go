@@ -273,6 +273,22 @@ func TestCluster_TLSEnableAloneUsesTLS(t *testing.T) {
 	assert.False(t, policy.TlsConfig.InsecureSkipVerify)
 }
 
+// TestDefaultTLSProtocols_MatchesFlagDefault checks that the documented default of
+// cluster.tls.protocols allows the same protocol versions as the --tls-protocols
+// default, so the two cannot drift apart.
+func TestDefaultTLSProtocols_MatchesFlagDefault(t *testing.T) {
+	t.Parallel()
+
+	tls := defaultClusterTLS()
+	require.NotNil(t, tls.Protocols)
+	require.Equal(t, defaultTLSProtocols, *tls.Protocols)
+
+	var got flags.TLSProtocolsFlag
+	require.NoError(t, got.Set(defaultTLSProtocols))
+
+	assert.Equal(t, flags.NewDefaultAerospikeFlags().TLSProtocols, got)
+}
+
 // TestCluster_ToAerospikeConfig_DefaultTLSProtocols checks that TLS with the default,
 // empty or unset protocols allows the same protocol versions as the --tls-protocols
 // default. Unset protocols occur only in a Cluster built in code: the decoder fills

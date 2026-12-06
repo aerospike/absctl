@@ -51,13 +51,15 @@ const (
 	textAfterBracket     = "[::1]x"
 	zoneWithColon        = "fe80::1%eth0:4000"
 	tlsNameWithSpace     = "tls name"
+	tlsNameWildcard      = "*.example.com"
+	nonASCIIHostname     = "бд.example.com"
 	ipv6ZoneNonASCII     = "[fe80::1%é]"
 
 	errNoSeeds        = "cluster.seeds must contain at least one seed"
 	errNoHostFirst    = "cluster.seeds host at position 1 must not be empty"
 	errNoHostSecond   = "cluster.seeds host at position 2 must not be empty"
 	errHostComma      = `cluster.seeds host at position 1 must not contain ","`
-	errBadTLSName     = "cluster.seeds tls-name at position 1 is not a valid name"
+	errBadTLSName     = `cluster.seeds tls-name at position 1 must not contain "," or ":"`
 	errBadAddress     = "cluster.seeds host at position 1 is not a valid address"
 	errPortRange      = "cluster.seeds port at position 1 must be between 0 and 65535"
 	errHostHasPort    = "cluster.seeds host at position 1 already contains a port, so port must not be set"
@@ -117,7 +119,6 @@ func TestCluster_ToAerospikeConfig_Seeds(t *testing.T) {
 			giveSeeds: []*ClusterSeed{{Host: new("aerospike.example.com:tls-name:")}},
 			wantErr:   errBadAddress,
 		},
-		{name: "signed port inside host", giveSeeds: []*ClusterSeed{{Host: new("10.0.0.1:+4000")}}, wantErr: errBadAddress},
 		{name: "port 0 inside host", giveSeeds: []*ClusterSeed{{Host: new("10.0.0.1:0")}}, wantErr: errBadAddress},
 		{name: "port with a leading zero inside host", giveSeeds: []*ClusterSeed{{Host: new("10.0.0.1:03000")}}, wantErr: errBadAddress},
 		{name: "port inside host out of range", giveSeeds: []*ClusterSeed{{Host: new("10.0.0.1:65536")}}, wantErr: errBadAddress},
@@ -134,21 +135,19 @@ func TestCluster_ToAerospikeConfig_Seeds(t *testing.T) {
 		{name: "port and tls name swapped inside host", giveSeeds: []*ClusterSeed{{Host: new("10.0.0.1:4000:tls1")}}, wantErr: errBadAddress},
 		{name: "tls name with a colon and no port inside host", giveSeeds: []*ClusterSeed{{Host: new(hostWithTwoTLSNames)}}, wantErr: errBadAddress},
 		{name: "empty tls name inside host", giveSeeds: []*ClusterSeed{{Host: new("aerospike.example.com::4000")}}, wantErr: errBadAddress},
-		{name: "url as host", giveSeeds: []*ClusterSeed{{Host: new("http://db1")}}, wantErr: errBadAddress},
-		{name: "space before port inside host", giveSeeds: []*ClusterSeed{{Host: new("db1: 4000")}}, wantErr: errBadAddress},
 		{name: "space after address inside host", giveSeeds: []*ClusterSeed{{Host: new("db1 :4000")}}, wantErr: errBadAddress},
 		{name: "space inside name", giveSeeds: []*ClusterSeed{{Host: new("db 1")}}, wantErr: errBadAddress},
 		{name: "ipv6 zone with a colon", giveSeeds: []*ClusterSeed{{Host: new(zoneWithColon)}}, wantErr: errBadAddress},
 		{name: "second closing bracket", giveSeeds: []*ClusterSeed{{Host: new("[::1]:x]:y:4000")}}, wantErr: errBadAddress},
 		{
-			name:      "bracket in tls name",
+			name:      "bracket and colon in tls name",
 			giveSeeds: []*ClusterSeed{{Host: new(ipv6Loopback), TLSName: new("x]:y")}},
 			giveTLS:   true,
 			wantErr:   errBadTLSName,
 		},
 		{
-			name:      "space in tls name",
-			giveSeeds: []*ClusterSeed{{Host: new(hostname), TLSName: new(tlsNameWithSpace)}},
+			name:      "colon in tls name",
+			giveSeeds: []*ClusterSeed{{Host: new(hostname), TLSName: new("tls:name")}},
 			giveTLS:   true,
 			wantErr:   errBadTLSName,
 		},
@@ -166,13 +165,13 @@ func TestCluster_ToAerospikeConfig_Seeds(t *testing.T) {
 		},
 		{
 			name:      "invalid address is reported before an invalid tls name",
-			giveSeeds: []*ClusterSeed{{Host: new(hostWithoutAddress), TLSName: new(tlsNameWithSpace)}},
+			giveSeeds: []*ClusterSeed{{Host: new(hostWithoutAddress), TLSName: new(tlsNameWithComma)}},
 			giveTLS:   true,
 			wantErr:   errBadAddress,
 		},
 		{
 			name:      "invalid tls name is reported before a port out of range",
-			giveSeeds: []*ClusterSeed{{Host: new(hostname), TLSName: new(tlsNameWithSpace), Port: new(-1)}},
+			giveSeeds: []*ClusterSeed{{Host: new(hostname), TLSName: new(tlsNameWithComma), Port: new(-1)}},
 			giveTLS:   true,
 			wantErr:   errBadTLSName,
 		},
@@ -290,6 +289,47 @@ func TestCluster_ToAerospikeConfig_Seeds(t *testing.T) {
 			giveSeeds: []*ClusterSeed{{Host: new(hostname), TLSName: new(tlsName)}},
 			giveTLS:   true,
 			want:      []*client.HostTLSPort{{Host: hostname, TLSName: tlsName, Port: flags.DefaultPort}},
+		},
+		{
+			name:      "tls name with a space",
+			giveSeeds: []*ClusterSeed{{Host: new(hostname), TLSName: new(tlsNameWithSpace)}},
+			giveTLS:   true,
+			want:      []*client.HostTLSPort{{Host: hostname, TLSName: tlsNameWithSpace, Port: flags.DefaultPort}},
+		},
+		{
+			name:      "wildcard tls name",
+			giveSeeds: []*ClusterSeed{{Host: new(hostname), TLSName: new(tlsNameWildcard), Port: new(customPort)}},
+			giveTLS:   true,
+			want:      []*client.HostTLSPort{{Host: hostname, TLSName: tlsNameWildcard, Port: customPort}},
+		},
+		{
+			name:      "tls name with a closing bracket after bracketed ipv6",
+			giveSeeds: []*ClusterSeed{{Host: new(bracketedLoopback), TLSName: new("x]")}},
+			giveTLS:   true,
+			want:      []*client.HostTLSPort{{Host: ipv6Loopback, TLSName: "x]", Port: flags.DefaultPort}},
+		},
+		{
+			name:      "non-ascii hostname",
+			giveSeeds: []*ClusterSeed{{Host: new(nonASCIIHostname)}},
+			want:      []*client.HostTLSPort{{Host: nonASCIIHostname, Port: flags.DefaultPort}},
+		},
+		{
+			name:      "wildcard tls name and port inside host",
+			giveSeeds: []*ClusterSeed{{Host: new(hostname + ":" + tlsNameWildcard + ":4000")}},
+			giveTLS:   true,
+			want:      []*client.HostTLSPort{{Host: hostname, TLSName: tlsNameWildcard, Port: customPort}},
+		},
+		{
+			name:      "tls name with a space and an opening bracket inside host",
+			giveSeeds: []*ClusterSeed{{Host: new(hostname + ":tls [name:4000")}},
+			giveTLS:   true,
+			want:      []*client.HostTLSPort{{Host: hostname, TLSName: "tls [name", Port: customPort}},
+		},
+		{
+			name:      "space before port inside host is read as a tls name",
+			giveSeeds: []*ClusterSeed{{Host: new("db1: 4000")}},
+			giveTLS:   true,
+			want:      []*client.HostTLSPort{{Host: "db1", TLSName: " 4000", Port: flags.DefaultPort}},
 		},
 		{
 			name:      "blank tls name is ignored",
@@ -414,6 +454,21 @@ func TestParseSeedHost(t *testing.T) {
 		{give: "DB1:TLS_Z9:4000", want: seedHostParts{hasTLSName: true, hasPort: true}, wantOK: true},
 		{give: "db1:10.0.0.1", want: seedHostParts{hasTLSName: true}, wantOK: true},
 		{give: "db1:-", want: seedHostParts{hasTLSName: true}, wantOK: true},
+		{give: "db1:+4000", want: seedHostParts{hasTLSName: true}, wantOK: true},
+		{give: "http://db1", want: seedHostParts{hasTLSName: true}, wantOK: true},
+		{give: "user@db1", wantOK: true},
+		{give: "db`", wantOK: true},
+		{give: "db{", wantOK: true},
+		{give: "db%1", wantOK: true},
+		{give: "dbé", wantOK: true},
+		{give: nonASCIIHostname, wantOK: true},
+		{give: "db1:tlsé:4000", want: seedHostParts{hasTLSName: true, hasPort: true}, wantOK: true},
+		{give: "db1:" + tlsNameWildcard + ":4000", want: seedHostParts{hasTLSName: true, hasPort: true}, wantOK: true},
+		{give: ipv6ZoneNonASCII, wantOK: true},
+		{give: "[fe80::1%eth/0]", wantOK: true},
+		{give: "db1:tls name:4000", want: seedHostParts{hasTLSName: true, hasPort: true}, wantOK: true},
+		{give: "db1:tls[", want: seedHostParts{hasTLSName: true}, wantOK: true},
+		{give: "[::1]:tls name", want: seedHostParts{hasTLSName: true}, wantOK: true},
 		{give: "db1:tls", want: seedHostParts{hasTLSName: true}, wantOK: true},
 		{give: "db1:tls:4000", want: seedHostParts{hasTLSName: true, hasPort: true}, wantOK: true},
 		{give: "db1:a:b:4000", want: seedHostParts{hasTLSName: true, hasPort: true}, wantOK: true},
@@ -426,18 +481,14 @@ func TestParseSeedHost(t *testing.T) {
 		{give: "db1:0"},
 		{give: "db1:03000"},
 		{give: "db1:08000"},
-		{give: "user@db1"},
-		{give: "db`"},
-		{give: "db{"},
 		{give: "db[1"},
-		{give: "db%1"},
-		{give: "dbé"},
-		{give: "db1:tlsé:4000"},
-		{give: ipv6ZoneNonASCII},
-		{give: "db1:+4000"},
+		{give: "db]1"},
+		{give: "db 1"},
+		{give: "db\t1"},
+		{give: "db1:tls]:4000"},
+		{give: "[fe80::1%eth 0]"},
 		{give: "[db1]"},
 		{give: textAfterBracket},
-		{give: "[fe80::1%eth/0]"},
 		{give: zoneWithColon},
 	}
 

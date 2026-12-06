@@ -64,11 +64,11 @@ func (r *restoreRunner) FlagSets() []*pflag.FlagSet {
 }
 
 func (r *restoreRunner) PostRegistration(cmd *cobra.Command) {
-	if err := cmd.Flags().MarkDeprecated("nice", "use --bandwidth instead"); err != nil {
+	if err := cmd.Flags().MarkDeprecated(flags.FlagNice, "use --bandwidth instead"); err != nil {
 		log.Fatal(err)
 	}
 
-	cmd.Flags().Lookup("nice").Hidden = false
+	cmd.Flags().Lookup(flags.FlagNice).Hidden = false
 }
 
 func (r *restoreRunner) SetHelpUsage(cmd *cobra.Command, shared *subcmd.SharedFlagSets) {

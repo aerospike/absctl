@@ -18,6 +18,8 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	appflags "github.com/aerospike/absctl/internal/flags"
@@ -36,9 +38,7 @@ const (
 	paritySnapshotBackup  = "snapshot-backup"
 	paritySnapshotRestore = "snapshot-restore"
 
-	modelStart    = "start"
-	modelProgress = "progress"
-	modelAbort    = "abort"
+	modelStart = "start"
 
 	reasonConfigFile  = "the configuration file itself"
 	reasonHelp        = "prints help"
@@ -55,13 +55,40 @@ const (
 	fieldCalculateChecksum   = "CalculateChecksum"
 	fieldRestorePollDuration = "RestorePollDuration"
 	fieldAccessTier          = "AccessTier"
+
+	flagTLSEnable = "tls-enable"
+	flagTLSCAPath = "tls-capath"
+	flagTLSPrefix = "tls-"
+
+	// parityString is the value that the value parity test sets for a string flag.
+	parityString = "parity-value"
+	// paritySecret is the value that the value parity test sets for a password flag.
+	paritySecret = "parity-password"
+	// parityCert is the value that the value parity test sets for a certificate flag:
+	// a base64 encoded value, so that no file is read.
+	parityCert = "b64:cGFyaXR5LWNlcnQ="
 )
+
+// parityValues are the values that the value parity test sets for the flags whose
+// type has no generic non-default value, see parityValue.
+var parityValues = map[string]string{
+	"auth":                 "EXTERNAL",
+	"password":             paritySecret,
+	"tls-protocols":        "+TLSv1.3",
+	"tls-cafile":           parityCert,
+	"tls-certfile":         parityCert,
+	"tls-keyfile":          parityCert,
+	"tls-keyfile-password": paritySecret,
+}
 
 // parityCommand is one command whose flags and YAML configuration file are compared.
 type parityCommand struct {
 	name     string
 	sections func() []FlagSection
 	schema   func() any
+	// models returns the models of the command built from the flags and from the
+	// default YAML configuration with doc, if any, decoded onto it.
+	models func(t *testing.T, doc []byte) []parityModel
 	// flagsWithoutKey are the flags that have no YAML key, with the reason.
 	flagsWithoutKey map[string]string
 	// keysWithoutFlag are the YAML keys that no flag maps to, with the reason.
@@ -78,7 +105,7 @@ func parityCommands() []parityCommand {
 	}
 
 	scanFlagsWithoutKey := maps.Clone(serverFlagsWithoutKey)
-	scanFlagsWithoutKey["nice"] = reasonNice
+	scanFlagsWithoutKey[appflags.FlagNice] = reasonNice
 
 	keysWithoutFlag := map[string]string{
 		"cluster.seeds": "mirrors --host, --port and --tls-name",
@@ -115,38 +142,70 @@ func parityCommands() []parityCommand {
 
 	return []parityCommand{
 		{
-			name:            parityBackup,
-			sections:        func() []FlagSection { return ScanFlagSections(appflags.OperationBackup) },
-			schema:          func() any { return DefaultBackup() },
+			name:     parityBackup,
+			sections: func() []FlagSection { return ScanFlagSections(appflags.OperationBackup) },
+			schema:   func() any { return DefaultBackup() },
+			models: func(t *testing.T, doc []byte) []parityModel {
+				t.Helper()
+
+				return scanBackupParityModels(decodeOnto(t, doc, DefaultBackup))
+			},
 			flagsWithoutKey: scanFlagsWithoutKey,
 			keysWithoutFlag: backupKeysWithoutFlag,
 		},
 		{
-			name:            parityRestore,
-			sections:        func() []FlagSection { return ScanFlagSections(appflags.OperationRestore) },
-			schema:          func() any { return DefaultRestore() },
+			name:     parityRestore,
+			sections: func() []FlagSection { return ScanFlagSections(appflags.OperationRestore) },
+			schema:   func() any { return DefaultRestore() },
+			models: func(t *testing.T, doc []byte) []parityModel {
+				t.Helper()
+
+				return scanRestoreParityModels(decodeOnto(t, doc, DefaultRestore))
+			},
 			flagsWithoutKey: scanFlagsWithoutKey,
 			keysWithoutFlag: restoreKeysWithoutFlag,
 		},
 		{
-			name:            paritySnapshotBackup,
-			sections:        ServerBackupFlagSections,
-			schema:          func() any { return DefaultServerBackup() },
+			name:     paritySnapshotBackup,
+			sections: ServerBackupFlagSections,
+			schema:   func() any { return DefaultServerBackup() },
+			models: func(t *testing.T, doc []byte) []parityModel {
+				t.Helper()
+
+				return snapshotBackupParityModels(decodeOnto(t, doc, DefaultServerBackup))
+			},
 			flagsWithoutKey: serverFlagsWithoutKey,
 			keysWithoutFlag: keysWithoutFlag,
 		},
 		{
-			name:            paritySnapshotRestore,
-			sections:        ServerRestoreFlagSections,
-			schema:          func() any { return DefaultServerRestore() },
+			name:     paritySnapshotRestore,
+			sections: ServerRestoreFlagSections,
+			schema:   func() any { return DefaultServerRestore() },
+			models: func(t *testing.T, doc []byte) []parityModel {
+				t.Helper()
+
+				return snapshotRestoreParityModels(decodeOnto(t, doc, DefaultServerRestore))
+			},
 			flagsWithoutKey: serverFlagsWithoutKey,
 			keysWithoutFlag: keysWithoutFlag,
 		},
 	}
 }
 
-// TestFlagYAMLParity checks that every flag maps to a key of the YAML configuration
-// file and every key maps back to a flag, except the listed ones.
+// decodeOnto returns the default DTO of newDefault with doc, if any, decoded onto it.
+func decodeOnto[T any](t *testing.T, doc []byte, newDefault func() *T) *T {
+	t.Helper()
+
+	d := newDefault()
+	if len(doc) > 0 {
+		require.NoError(t, yaml.Unmarshal(doc, d))
+	}
+
+	return d
+}
+
+// TestFlagYAMLParity checks that every flag maps to its own key of the YAML
+// configuration file and every key maps back to a flag, except the listed ones.
 func TestFlagYAMLParity(t *testing.T) {
 	t.Parallel()
 
@@ -155,7 +214,8 @@ func TestFlagYAMLParity(t *testing.T) {
 			t.Parallel()
 
 			keys := yamlLeafPaths(t, tt.schema())
-			mapped := make(map[string]bool, len(keys))
+			// mapped maps a YAML key to the flag that maps to it.
+			mapped := make(map[string]string, len(keys))
 			withoutKey := make(map[string]string)
 
 			sections := tt.sections()
@@ -172,7 +232,12 @@ func TestFlagYAMLParity(t *testing.T) {
 
 					assert.Contains(t, keys, path, "flag --%s maps to a missing YAML key", f.Name)
 
-					mapped[path] = true
+					if other, ok := mapped[path]; ok {
+						assert.Failf(t, "flags map to the same YAML key",
+							"flags --%s and --%s both map to %s", other, f.Name, path)
+					}
+
+					mapped[path] = f.Name
 				})
 			}
 
@@ -181,7 +246,7 @@ func TestFlagYAMLParity(t *testing.T) {
 			var unmapped []string
 
 			for _, key := range keys {
-				if !mapped[key] {
+				if _, ok := mapped[key]; !ok {
 					unmapped = append(unmapped, key)
 				}
 			}
@@ -196,27 +261,25 @@ func TestFlagYAMLParity(t *testing.T) {
 func yamlLeafPaths(t *testing.T, schema any) []string {
 	t.Helper()
 
+	return slices.Collect(maps.Keys(yamlLeaves(t, schema)))
+}
+
+// yamlLeaves returns the values of the keys of schema that are not sections, by their
+// dot paths.
+func yamlLeaves(t *testing.T, schema any) map[string]*yaml.Node {
+	t.Helper()
+
 	var doc yaml.Node
 	require.NoError(t, doc.Encode(schema))
 	require.Equal(t, yaml.MappingNode, doc.Kind)
 
-	var paths []string
+	leaves := make(map[string]*yaml.Node)
 
-	testutil.WalkYAMLLeaves(&doc, func(path string, _, _ *yaml.Node) {
-		paths = append(paths, path)
+	testutil.WalkYAMLLeaves(&doc, func(path string, _, value *yaml.Node) {
+		leaves[path] = value
 	})
 
-	return paths
-}
-
-// parityModel is one model built both from the defaults of the flags and from the
-// default YAML configuration.
-type parityModel struct {
-	name      string
-	fromFlags func(t *testing.T) any
-	fromYAML  func(t *testing.T) any
-	// ignore are the fields of the model that are not compared, with the reason.
-	ignore map[string]string
+	return leaves
 }
 
 // TestFlagYAMLDefaultsParity checks that an empty command line and an empty YAML
@@ -224,57 +287,279 @@ type parityModel struct {
 func TestFlagYAMLDefaultsParity(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name   string
-		models []parityModel
-	}{
-		{name: parityBackup, models: scanBackupParityModels()},
-		{name: parityRestore, models: scanRestoreParityModels()},
-		{name: paritySnapshotBackup, models: snapshotBackupParityModels()},
-		{name: paritySnapshotRestore, models: snapshotRestoreParityModels()},
-	}
-
-	for _, tt := range tests {
+	for _, tt := range parityCommands() {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			for _, m := range tt.models {
+			for _, m := range tt.models(t, nil) {
 				t.Run(m.name, func(t *testing.T) {
 					t.Parallel()
 
-					assert.Equal(t, withoutFields(t, m.fromFlags(t), m.ignore),
-						withoutFields(t, m.fromYAML(t), m.ignore))
+					assert.Equal(t, m.want(t, nil), m.fromYAML(t))
 				})
 			}
 		})
 	}
 }
 
-// withoutFields returns model, a pointer to a struct, with the fields named in
-// ignore set to their zero values. Promoted fields can be named directly.
-func withoutFields(t *testing.T, model any, ignore map[string]string) any {
+// TestFlagYAMLValueParity checks, for every flag that has a YAML key, that setting a
+// value other than the default with the flag and with its key gives the same models.
+// It catches a flag mapped to the wrong key, even when both keys have the same
+// default.
+func TestFlagYAMLValueParity(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range parityCommands() {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			leaves := yamlLeaves(t, tt.schema())
+			sections := tt.sections()
+
+			for i := range sections {
+				sec := &sections[i]
+
+				sec.FlagSet.VisitAll(func(f *pflag.Flag) {
+					path := sec.YAMLPath(f)
+					if path == "" {
+						return
+					}
+
+					t.Run(path, func(t *testing.T) {
+						t.Parallel()
+
+						args := parityArgs(t, sec, f, leaves)
+						models := tt.models(t, parityDocument(t, args))
+
+						var compared int
+
+						for _, m := range models {
+							if !m.readsFlag(sec, f.Name) {
+								continue
+							}
+
+							compared++
+
+							assert.Equal(t, m.want(t, args), m.fromYAML(t), "model %s", m.name)
+						}
+
+						assert.Positive(t, compared, "no model reads --%s", f.Name)
+					})
+				})
+			}
+		})
+	}
+}
+
+// parityArg is one setting of the value parity test, set with a flag on the command
+// line and with its key in the YAML configuration file.
+type parityArg struct {
+	flag  string
+	value string
+	// path is the YAML dot path of the key.
+	path string
+	// seq is set when the key holds a list, of which value is the only element.
+	seq bool
+}
+
+// parityArgs returns the settings that set flag f of section sec to a value other
+// than its default: the flag itself and, for a TLS setting, the flag that enables
+// TLS, as the TLS settings are ignored while TLS is disabled.
+func parityArgs(t *testing.T, sec *FlagSection, f *pflag.Flag, leaves map[string]*yaml.Node) []parityArg {
 	t.Helper()
 
+	args := []parityArg{newParityArg(t, sec, f, leaves)}
+
+	if sec.Kind == FlagSectionCluster && strings.HasPrefix(f.Name, flagTLSPrefix) && f.Name != flagTLSEnable {
+		enable := sec.FlagSet.Lookup(flagTLSEnable)
+		require.NotNil(t, enable)
+
+		args = append(args, newParityArg(t, sec, enable, leaves))
+	}
+
+	return args
+}
+
+func newParityArg(t *testing.T, sec *FlagSection, f *pflag.Flag, leaves map[string]*yaml.Node) parityArg {
+	t.Helper()
+
+	path := sec.YAMLPath(f)
+	leaf, ok := leaves[path]
+	require.True(t, ok, "flag --%s maps to a missing YAML key %s", f.Name, path)
+
+	return parityArg{
+		flag:  f.Name,
+		value: parityValue(t, f),
+		path:  path,
+		seq:   leaf.Kind == yaml.SequenceNode,
+	}
+}
+
+// parityValue returns a value of flag f other than its default: the value listed in
+// parityValues, a directory for the CA path, or one derived from the type of the flag.
+func parityValue(t *testing.T, f *pflag.Flag) string {
+	t.Helper()
+
+	if v, ok := parityValues[f.Name]; ok {
+		return v
+	}
+
+	// The CA path is read when it is set, so it must be an existing directory.
+	if f.Name == flagTLSCAPath {
+		return t.TempDir()
+	}
+
+	switch f.Value.Type() {
+	case "bool":
+		def, err := strconv.ParseBool(f.DefValue)
+		require.NoError(t, err)
+
+		return strconv.FormatBool(!def)
+	case "int", "int64", "uint", "uint64":
+		def, err := strconv.ParseInt(f.DefValue, 10, 64)
+		require.NoError(t, err)
+
+		return strconv.FormatInt(def+1, 10)
+	case "float64":
+		def, err := strconv.ParseFloat(f.DefValue, 64)
+		require.NoError(t, err)
+
+		return strconv.FormatFloat(def+0.5, 'g', -1, 64)
+	case "string":
+		require.NotEqual(t, parityString, f.DefValue)
+
+		return parityString
+	default:
+		require.Failf(t, "no parity value", "add a value for --%s of type %s to parityValues",
+			f.Name, f.Value.Type())
+
+		return ""
+	}
+}
+
+// parityDocument returns a YAML configuration file that sets the keys of args.
+func parityDocument(t *testing.T, args []parityArg) []byte {
+	t.Helper()
+
+	root := &yaml.Node{Kind: yaml.MappingNode}
+
+	for _, arg := range args {
+		names := strings.Split(arg.path, ".")
+		section := root
+
+		for _, name := range names[:len(names)-1] {
+			section = yamlSection(section, name)
+		}
+
+		value := &yaml.Node{Kind: yaml.ScalarNode, Value: arg.value}
+		if arg.seq {
+			value = &yaml.Node{Kind: yaml.SequenceNode, Content: []*yaml.Node{value}}
+		}
+
+		section.Content = append(section.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Value: names[len(names)-1]}, value)
+	}
+
+	out, err := yaml.Marshal(root)
+	require.NoError(t, err)
+
+	return out
+}
+
+// yamlSection returns the section name of the mapping node, adding it if needed.
+func yamlSection(node *yaml.Node, name string) *yaml.Node {
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value == name {
+			return node.Content[i+1]
+		}
+	}
+
+	section := &yaml.Node{Kind: yaml.MappingNode}
+	node.Content = append(node.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: name}, section)
+
+	return section
+}
+
+// parityFlags returns the flag sets of a model and a function that reads the model
+// from them once they are parsed.
+type parityFlags func() (flagSets []*pflag.FlagSet, get func() any)
+
+// parityModel is one model built both from the flags and from the YAML configuration.
+type parityModel struct {
+	name string
+	// operation is the YAML section of the command or subcommand flags that the
+	// model reads, and empty for a model of a section that every command has.
+	operation string
+	flags     parityFlags
+	fromYAML  func(t *testing.T) any
+	// otherFlags are the flags of the other scan operation, which set the fields
+	// listed in otherFields.
+	otherFlags parityFlags
+	// otherFields are the fields of the model that the YAML configuration sets, but
+	// no flag of this operation does, with the reason. They must hold the defaults of
+	// otherFlags.
+	otherFields map[string]string
+}
+
+// readsFlag reports whether the model reads flag name of section sec.
+func (m *parityModel) readsFlag(sec *FlagSection, name string) bool {
+	if sec.Kind == FlagSectionCommon || sec.Kind == FlagSectionOperation {
+		if m.operation != sec.yamlPrefix {
+			return false
+		}
+	} else if m.operation != "" {
+		return false
+	}
+
+	flagSets, _ := m.flags()
+
+	return slices.ContainsFunc(flagSets, func(fs *pflag.FlagSet) bool { return fs.Lookup(name) != nil })
+}
+
+// want returns the model read from the flags set by args, with the fields listed in
+// otherFields read from the defaults of otherFlags.
+func (m *parityModel) want(t *testing.T, args []parityArg) any {
+	t.Helper()
+
+	model := parseFlags(t, m.flags, args)
+	if len(m.otherFields) == 0 {
+		return model
+	}
+
+	other := reflect.ValueOf(parseFlags(t, m.otherFlags, nil))
 	v := reflect.ValueOf(model)
 	require.Equal(t, reflect.Pointer, v.Kind())
 
-	for name := range ignore {
+	for name := range m.otherFields {
 		field := v.Elem().FieldByName(name)
 		require.True(t, field.IsValid(), "no field %s in %T", name, model)
 
-		field.SetZero()
+		field.Set(other.Elem().FieldByName(name))
 	}
 
 	return model
 }
 
-// parseEmpty parses an empty command line with the flag sets.
-func parseEmpty(t *testing.T, flagSets ...*pflag.FlagSet) {
+// parseFlags parses the command line of args with the flag sets of newFlags and
+// returns the model read from them. Every flag set gets the args it holds.
+func parseFlags(t *testing.T, newFlags parityFlags, args []parityArg) any {
 	t.Helper()
 
+	flagSets, get := newFlags()
+
 	for _, fs := range flagSets {
-		require.NoError(t, fs.Parse(nil))
+		var cmdLine []string
+
+		for _, arg := range args {
+			if fs.Lookup(arg.flag) != nil {
+				cmdLine = append(cmdLine, "--"+arg.flag+"="+arg.value)
+			}
+		}
+
+		require.NoError(t, fs.Parse(cmdLine))
 	}
+
+	return get()
 }
 
 // flagGroup is a group of flags of internal/flags.
@@ -282,20 +567,16 @@ type flagGroup interface {
 	NewFlagSet() *pflag.FlagSet
 }
 
-// fromFlags returns the model that get reads from the flags of newFlags parsed from an
-// empty command line.
-func fromFlags[F flagGroup, M any](newFlags func() F, get func(F) M) func(t *testing.T) any {
-	return func(t *testing.T) any {
-		t.Helper()
-
+// flagsOf returns the flags of newFlags, from which get reads the model.
+func flagsOf[F flagGroup, M any](newFlags func() F, get func(F) M) parityFlags {
+	return func() ([]*pflag.FlagSet, func() any) {
 		f := newFlags()
-		parseEmpty(t, f.NewFlagSet())
 
-		return get(f)
+		return []*pflag.FlagSet{f.NewFlagSet()}, func() any { return get(f) }
 	}
 }
 
-// fromYAML returns the model that toModel builds from the default YAML configuration.
+// fromYAML returns the model that toModel builds from the YAML configuration.
 func fromYAML[M any](toModel func() M) func(t *testing.T) any {
 	return func(*testing.T) any { return toModel() }
 }
@@ -309,21 +590,18 @@ func withArg[A any, F any](newFlags func(A) F, arg A) func() F {
 func sharedParityModels(app *App, cluster *Cluster, sa *SecretAgent) []parityModel {
 	return []parityModel{
 		{
-			name:      "app",
-			fromFlags: fromFlags(appflags.NewApp, (*appflags.App).GetApp),
-			fromYAML:  fromYAML(app.ToModelApp),
+			name:     yamlSectionApp,
+			flags:    flagsOf(appflags.NewApp, (*appflags.App).GetApp),
+			fromYAML: fromYAML(app.ToModelApp),
 		},
 		{
-			name: "cluster",
-			fromFlags: func(t *testing.T) any {
-				t.Helper()
-
+			name: yamlSectionCluster,
+			flags: func() ([]*pflag.FlagSet, func() any) {
 				f := flags.NewDefaultAerospikeFlags()
 				fs := f.NewFlagSet(flags.DefaultWrapHelpString)
 				appflags.PrepareAerospikeFlags(fs)
-				parseEmpty(t, fs)
 
-				return f.NewAerospikeConfig()
+				return []*pflag.FlagSet{fs}, func() any { return f.NewAerospikeConfig() }
 			},
 			fromYAML: func(t *testing.T) any {
 				t.Helper()
@@ -335,14 +613,14 @@ func sharedParityModels(app *App, cluster *Cluster, sa *SecretAgent) []parityMod
 			},
 		},
 		{
-			name:      "client policy",
-			fromFlags: fromFlags(appflags.NewClientPolicy, (*appflags.ClientPolicy).GetClientPolicy),
-			fromYAML:  fromYAML(cluster.ToModelClientPolicy),
+			name:     "client policy",
+			flags:    flagsOf(appflags.NewClientPolicy, (*appflags.ClientPolicy).GetClientPolicy),
+			fromYAML: fromYAML(cluster.ToModelClientPolicy),
 		},
 		{
-			name:      "secret agent",
-			fromFlags: fromFlags(appflags.NewSecretAgent, (*appflags.SecretAgent).GetSecretAgent),
-			fromYAML:  fromYAML(sa.ToModelSecretAgent),
+			name:     "secret agent",
+			flags:    flagsOf(appflags.NewSecretAgent, (*appflags.SecretAgent).GetSecretAgent),
+			fromYAML: fromYAML(sa.ToModelSecretAgent),
 		},
 	}
 }
@@ -353,88 +631,90 @@ func scanStorageParityModels(
 	op appflags.Operation, compression *Compression, encryption *Encryption,
 	s3 *AwsS3, gcp *GcpStorage, azure *AzureBlob,
 ) []parityModel {
-	// The settings that the other operation uses have no flags for op.
-	ignoreS3 := map[string]string{
+	// The settings that only the other operation uses have no flags for op.
+	otherOp := appflags.OperationBackup
+	otherS3 := map[string]string{
 		fieldStorageClass:      reasonBackupOnly,
 		fieldChunkSize:         reasonBackupOnly,
 		fieldUploadConcurrency: reasonBackupOnly,
 		fieldCalculateChecksum: reasonBackupOnly,
 	}
-	ignoreGcp := map[string]string{
+	otherGcp := map[string]string{
 		fieldChunkSize:         reasonBackupOnly,
 		fieldCalculateChecksum: reasonBackupOnly,
 	}
-	ignoreAzure := map[string]string{
+	otherAzure := map[string]string{
 		fieldBlockSize:         reasonBackupOnly,
 		fieldUploadConcurrency: reasonBackupOnly,
 		fieldCalculateChecksum: reasonBackupOnly,
 	}
 
 	if op == appflags.OperationBackup {
-		ignoreS3 = map[string]string{
+		otherOp = appflags.OperationRestore
+		otherS3 = map[string]string{
 			fieldRestorePollDuration: reasonRestoreOnly,
 			fieldAccessTier:          reasonRestoreOnly,
 		}
-		ignoreGcp = nil
-		ignoreAzure = map[string]string{
+		otherGcp = nil
+		otherAzure = map[string]string{
 			fieldRestorePollDuration: reasonRestoreOnly,
 		}
 	}
 
 	return []parityModel{
 		{
-			name:      "compression",
-			fromFlags: fromFlags(withArg(appflags.NewCompression, op), (*appflags.Compression).GetCompression),
-			fromYAML:  fromYAML(compression.ToModelCompression),
+			name:     yamlSectionCompression,
+			flags:    flagsOf(withArg(appflags.NewCompression, op), (*appflags.Compression).GetCompression),
+			fromYAML: fromYAML(compression.ToModelCompression),
 		},
 		{
-			name:      "encryption",
-			fromFlags: fromFlags(withArg(appflags.NewEncryption, op), (*appflags.Encryption).GetEncryption),
-			fromYAML:  fromYAML(encryption.ToModelEncryption),
+			name:     yamlSectionEncryption,
+			flags:    flagsOf(withArg(appflags.NewEncryption, op), (*appflags.Encryption).GetEncryption),
+			fromYAML: fromYAML(encryption.ToModelEncryption),
 		},
 		{
-			name:      "aws s3",
-			fromFlags: fromFlags(withArg(appflags.NewAwsS3, op), (*appflags.AwsS3).GetAwsS3),
-			fromYAML:  fromYAML(s3.ToModelAwsS3),
-			ignore:    ignoreS3,
+			name:        "aws s3",
+			flags:       flagsOf(withArg(appflags.NewAwsS3, op), (*appflags.AwsS3).GetAwsS3),
+			fromYAML:    fromYAML(s3.ToModelAwsS3),
+			otherFlags:  flagsOf(withArg(appflags.NewAwsS3, otherOp), (*appflags.AwsS3).GetAwsS3),
+			otherFields: otherS3,
 		},
 		{
-			name:      "gcp storage",
-			fromFlags: fromFlags(withArg(appflags.NewGcpStorage, op), (*appflags.GcpStorage).GetGcpStorage),
-			fromYAML:  fromYAML(gcp.ToModelGcpStorage),
-			ignore:    ignoreGcp,
+			name:        "gcp storage",
+			flags:       flagsOf(withArg(appflags.NewGcpStorage, op), (*appflags.GcpStorage).GetGcpStorage),
+			fromYAML:    fromYAML(gcp.ToModelGcpStorage),
+			otherFlags:  flagsOf(withArg(appflags.NewGcpStorage, otherOp), (*appflags.GcpStorage).GetGcpStorage),
+			otherFields: otherGcp,
 		},
 		{
-			name:      "azure blob",
-			fromFlags: fromFlags(withArg(appflags.NewAzureBlob, op), (*appflags.AzureBlob).GetAzureBlob),
-			fromYAML:  fromYAML(azure.ToModelAzureBlob),
-			ignore:    ignoreAzure,
+			name:        "azure blob",
+			flags:       flagsOf(withArg(appflags.NewAzureBlob, op), (*appflags.AzureBlob).GetAzureBlob),
+			fromYAML:    fromYAML(azure.ToModelAzureBlob),
+			otherFlags:  flagsOf(withArg(appflags.NewAzureBlob, otherOp), (*appflags.AzureBlob).GetAzureBlob),
+			otherFields: otherAzure,
 		},
 	}
 }
 
-func scanBackupParityModels() []parityModel {
+func scanBackupParityModels(d *Backup) []parityModel {
 	const op = appflags.OperationBackup
-
-	d := DefaultBackup()
 
 	result := append(sharedParityModels(&d.App, &d.Cluster, &d.SecretAgent),
 		parityModel{
-			name: parityBackup,
-			fromFlags: func(t *testing.T) any {
-				t.Helper()
-
+			name:      yamlSectionBackup,
+			operation: yamlSectionBackup,
+			flags: func() ([]*pflag.FlagSet, func() any) {
 				f := appflags.NewBackup()
-				parseEmpty(t, appflags.NewCommon(&f.Common, op).NewFlagSet(), f.NewFlagSet())
+				flagSets := []*pflag.FlagSet{appflags.NewCommon(&f.Common, op).NewFlagSet(), f.NewFlagSet()}
 
-				return f.GetBackup()
+				return flagSets, func() any { return f.GetBackup() }
 			},
 			fromYAML: fromYAML(d.ToModelBackup),
 		},
 		parityModel{
-			name:      "local",
-			fromFlags: fromFlags(withArg(appflags.NewLocal, op), (*appflags.Local).GetLocal),
-			fromYAML:  fromYAML(d.Local.Disk.ToModelLocal),
+			name:     "local",
+			flags:    flagsOf(withArg(appflags.NewLocal, op), (*appflags.Local).GetLocal),
+			fromYAML: fromYAML(d.Local.Disk.ToModelLocal),
 		},
 	)
 
@@ -442,21 +722,18 @@ func scanBackupParityModels() []parityModel {
 		op, &d.Compression, &d.Encryption, &d.Aws.S3, &d.Gcp.Storage, &d.Azure.Blob)...)
 }
 
-func scanRestoreParityModels() []parityModel {
+func scanRestoreParityModels(d *Restore) []parityModel {
 	const op = appflags.OperationRestore
-
-	d := DefaultRestore()
 
 	result := append(sharedParityModels(&d.App, &d.Cluster, &d.SecretAgent),
 		parityModel{
-			name: parityRestore,
-			fromFlags: func(t *testing.T) any {
-				t.Helper()
-
+			name:      yamlSectionRestore,
+			operation: yamlSectionRestore,
+			flags: func() ([]*pflag.FlagSet, func() any) {
 				f := appflags.NewRestore()
-				parseEmpty(t, appflags.NewCommon(&f.Common, op).NewFlagSet(), f.NewFlagSet())
+				flagSets := []*pflag.FlagSet{appflags.NewCommon(&f.Common, op).NewFlagSet(), f.NewFlagSet()}
 
-				return f.GetRestore()
+				return flagSets, func() any { return f.GetRestore() }
 			},
 			fromYAML: fromYAML(d.ToModelRestore),
 		},
@@ -473,9 +750,9 @@ func snapshotS3ParityModels(toModel func() *models.SnapshotS3, modes ...appflags
 
 	for _, mode := range modes {
 		result = append(result, parityModel{
-			name:      "s3 mode " + snapshotS3ModeName(mode),
-			fromFlags: fromFlags(withArg(appflags.NewSnapshotS3, mode), (*appflags.SnapshotS3).GetSnapshotS3),
-			fromYAML:  fromYAML(toModel),
+			name:     "s3 mode " + snapshotS3ModeName(mode),
+			flags:    flagsOf(withArg(appflags.NewSnapshotS3, mode), (*appflags.SnapshotS3).GetSnapshotS3),
+			fromYAML: fromYAML(toModel),
 		})
 	}
 
@@ -491,41 +768,44 @@ func snapshotS3ModeName(mode appflags.SnapshotS3Mode) string {
 	case appflags.SnapshotS3ModeReader:
 		return "reader"
 	case appflags.SnapshotS3ModeProgress:
-		return modelProgress
+		return yamlSectionProgress
 	default:
 		return "unknown"
 	}
 }
 
-func snapshotBackupParityModels() []parityModel {
-	d := DefaultServerBackup()
-
+func snapshotBackupParityModels(d *ServerBackup) []parityModel {
 	result := append(sharedParityModels(&d.App, &d.Cluster, &d.SecretAgent),
 		parityModel{
 			name:      modelStart,
-			fromFlags: fromFlags(appflags.NewServerBackup, (*appflags.ServerBackup).GetServerBackup),
+			operation: yamlSectionBackup,
+			flags:     flagsOf(appflags.NewServerBackup, (*appflags.ServerBackup).GetServerBackup),
 			fromYAML:  fromYAML(d.ToModelServerBackup),
 		},
 		parityModel{
-			name:      "list",
-			fromFlags: fromFlags(appflags.NewServerBackupList, (*appflags.ServerBackupList).GetServerBackupList),
+			name:      yamlSectionList,
+			operation: yamlSectionList,
+			flags:     flagsOf(appflags.NewServerBackupList, (*appflags.ServerBackupList).GetServerBackupList),
 			fromYAML:  fromYAML(d.ToModelServerBackupList),
 		},
 		parityModel{
-			name: "validate",
-			fromFlags: fromFlags(appflags.NewServerBackupValidate,
+			name:      yamlSectionValidate,
+			operation: yamlSectionValidate,
+			flags: flagsOf(appflags.NewServerBackupValidate,
 				(*appflags.ServerBackupValidate).GetServerBackupValidate),
 			fromYAML: fromYAML(d.ToModelServerBackupValidate),
 		},
 		parityModel{
-			name: modelProgress,
-			fromFlags: fromFlags(appflags.NewServerBackupProgress,
+			name:      yamlSectionProgress,
+			operation: yamlSectionProgress,
+			flags: flagsOf(appflags.NewServerBackupProgress,
 				(*appflags.ServerBackupProgress).GetServerBackupProgress),
 			fromYAML: fromYAML(d.ToModelServerBackupProgress),
 		},
 		parityModel{
-			name:      modelAbort,
-			fromFlags: fromFlags(appflags.NewServerBackupAbort, (*appflags.ServerBackupAbort).GetServerBackupAbort),
+			name:      yamlSectionAbort,
+			operation: yamlSectionAbort,
+			flags:     flagsOf(appflags.NewServerBackupAbort, (*appflags.ServerBackupAbort).GetServerBackupAbort),
 			fromYAML:  fromYAML(d.ToModelServerBackupAbort),
 		},
 	)
@@ -538,34 +818,37 @@ func snapshotBackupParityModels() []parityModel {
 	)...)
 }
 
-func snapshotRestoreParityModels() []parityModel {
-	d := DefaultServerRestore()
-
+func snapshotRestoreParityModels(d *ServerRestore) []parityModel {
 	result := append(sharedParityModels(&d.App, &d.Cluster, &d.SecretAgent),
 		parityModel{
 			name:      modelStart,
-			fromFlags: fromFlags(appflags.NewServerRestore, (*appflags.ServerRestore).GetServerRestore),
+			operation: yamlSectionRestore,
+			flags:     flagsOf(appflags.NewServerRestore, (*appflags.ServerRestore).GetServerRestore),
 			fromYAML:  fromYAML(d.ToModelServerRestore),
 		},
 		parityModel{
-			name: modelProgress,
-			fromFlags: fromFlags(appflags.NewServerRestoreProgress,
+			name:      yamlSectionProgress,
+			operation: yamlSectionProgress,
+			flags: flagsOf(appflags.NewServerRestoreProgress,
 				(*appflags.ServerRestoreProgress).GetServerRestoreProgress),
 			fromYAML: fromYAML(d.ToModelServerRestoreProgress),
 		},
 		parityModel{
-			name:      modelAbort,
-			fromFlags: fromFlags(appflags.NewServerRestoreAbort, (*appflags.ServerRestoreAbort).GetServerRestoreAbort),
+			name:      yamlSectionAbort,
+			operation: yamlSectionAbort,
+			flags:     flagsOf(appflags.NewServerRestoreAbort, (*appflags.ServerRestoreAbort).GetServerRestoreAbort),
 			fromYAML:  fromYAML(d.ToModelServerRestoreAbort),
 		},
 		parityModel{
-			name:      "open",
-			fromFlags: fromFlags(appflags.NewServerRestoreOpen, (*appflags.ServerRestoreOpen).GetServerRestoreOpen),
+			name:      yamlSectionOpen,
+			operation: yamlSectionOpen,
+			flags:     flagsOf(appflags.NewServerRestoreOpen, (*appflags.ServerRestoreOpen).GetServerRestoreOpen),
 			fromYAML:  fromYAML(d.ToModelServerRestoreOpen),
 		},
 		parityModel{
-			name: "clear-storage",
-			fromFlags: fromFlags(appflags.NewServerRestoreClearStorage,
+			name:      yamlSectionClearStorage,
+			operation: yamlSectionClearStorage,
+			flags: flagsOf(appflags.NewServerRestoreClearStorage,
 				(*appflags.ServerRestoreClearStorage).GetServerRestoreClearStorage),
 			fromYAML: fromYAML(d.ToModelServerRestoreClearStorage),
 		},

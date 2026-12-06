@@ -19,6 +19,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // maxPort is the largest TCP port.
@@ -31,7 +32,7 @@ const maxPort = 65535
 //   - it is null or has no host;
 //   - its host contains a comma;
 //   - its host is not a valid address, see parseSeedHost;
-//   - its tls-name is not a valid name, while TLS is enabled;
+//   - its tls-name contains a comma or a colon, while TLS is enabled;
 //   - its port is outside 0-65535, where 0 means the default port;
 //   - its host carries its own port and port is set;
 //   - its host carries its own port or TLS name and tls-name is set, while TLS is
@@ -40,6 +41,9 @@ const maxPort = 65535
 // While TLS is disabled, tls-name is ignored, like the other TLS settings. A seed
 // without a port gets defaultPort from the client configuration, but a TLS name is
 // read only when a port follows it, so defaultPort is written out then.
+//
+// The errors name the position and the rule, but not the value, which may carry
+// credentials, such as a host written as user:password@host.
 func seedString(seed *ClusterSeed, pos int, tlsEnabled bool, defaultPort int) (string, error) {
 	var host string
 	if seed != nil {
@@ -51,19 +55,19 @@ func seedString(seed *ClusterSeed, pos int, tlsEnabled bool, defaultPort int) (s
 	}
 
 	if strings.Contains(host, ",") {
-		return "", fmt.Errorf("cluster.seeds host at position %d must not contain \",\", got %q", pos, host)
+		return "", fmt.Errorf("cluster.seeds host at position %d must not contain \",\"", pos)
 	}
 
 	parts, ok := parseSeedHost(host)
 	if !ok {
-		return "", fmt.Errorf("cluster.seeds host at position %d is not a valid address, got %q", pos, host)
+		return "", fmt.Errorf("cluster.seeds host at position %d is not a valid address", pos)
 	}
 
 	var tlsName string
 	if tlsEnabled {
 		tlsName = strings.TrimSpace(derefString(seed.TLSName))
-		if tlsName != "" && !isSeedName(tlsName) {
-			return "", fmt.Errorf("cluster.seeds tls-name at position %d is not a valid name, got %q", pos, tlsName)
+		if strings.ContainsAny(tlsName, ",:") {
+			return "", fmt.Errorf("cluster.seeds tls-name at position %d must not contain \",\" or \":\"", pos)
 		}
 	}
 
@@ -75,12 +79,12 @@ func seedString(seed *ClusterSeed, pos int, tlsEnabled bool, defaultPort int) (s
 
 	if port != 0 && parts.hasPort {
 		return "", fmt.Errorf("cluster.seeds host at position %d already contains a port, "+
-			"so port must not be set, got %q", pos, host)
+			"so port must not be set", pos)
 	}
 
 	if tlsName != "" && (parts.hasPort || parts.hasTLSName) {
 		return "", fmt.Errorf("cluster.seeds host at position %d already contains a port or TLS name, "+
-			"so tls-name must not be set, got %q", pos, host)
+			"so tls-name must not be set", pos)
 	}
 
 	hostStr := seedHost(host)
@@ -114,7 +118,8 @@ type seedHostParts struct {
 //   - a name, or an IP address in brackets, optionally followed by :port, :tls-name or
 //     :tls-name:port, where a port is 1-65535 in decimal digits without a
 //     leading zero, which the seed parser would read as octal, and a TLS name is one or
-//     more names separated by colons, but a single name when no port follows it.
+//     more parts separated by colons, see isSeedTLSNamePart, but a single part when no
+//     port follows it.
 func parseSeedHost(host string) (seedHostParts, bool) {
 	var parts seedHostParts
 
@@ -133,7 +138,7 @@ func parseSeedHost(host string) (seedHostParts, bool) {
 
 	names := strings.Split(rest, ":")
 	for _, name := range names {
-		if !isSeedName(name) {
+		if !isSeedTLSNamePart(name) {
 			return parts, false
 		}
 	}
@@ -200,20 +205,12 @@ func validZone(addr netip.Addr) bool {
 	return zone == "" || isSeedName(zone)
 }
 
-// isSeedName reports whether s is a non-empty name of ASCII letters, digits, '.', '-'
-// and '_', as host names, TLS names and IPv6 zones are.
+// isSeedName reports whether s is a valid host name or IPv6 zone: a non-empty string
+// without ',', ':', '[', ']' and white space, which the seed parser would read as
+// separators or which would make the host ambiguous. Other characters, such as
+// non-ASCII letters or '*', are accepted, as the seed parser accepts them.
 func isSeedName(s string) bool {
-	if s == "" {
-		return false
-	}
-
-	for _, r := range s {
-		if !isSeedNameRune(r) {
-			return false
-		}
-	}
-
-	return true
+	return s != "" && !strings.ContainsFunc(s, isSeedSeparator)
 }
 
 // isDigits reports whether s holds ASCII decimal digits only.
@@ -221,9 +218,18 @@ func isDigits(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return r < '0' || r > '9' })
 }
 
-func isSeedNameRune(r rune) bool {
-	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
-		r == '.' || r == '-' || r == '_'
+// isSeedTLSNamePart reports whether s is a valid part of a TLS name inside a seed host:
+// a non-empty string without ',' and ']', like the tls-name setting, which also allows
+// white space and '['. A ']' is rejected, as in a host such as [::1]:x]:y:4000 the seed
+// parser would read the address up to the last "]:".
+func isSeedTLSNamePart(s string) bool {
+	return s != "" && !strings.ContainsAny(s, ",]")
+}
+
+// isSeedSeparator reports whether r must not occur in a host name or IPv6 zone, see
+// isSeedName.
+func isSeedSeparator(r rune) bool {
+	return r == ',' || r == ':' || r == '[' || r == ']' || unicode.IsSpace(r)
 }
 
 // seedHost returns host in the form the seed parser expects: an IPv6 address is

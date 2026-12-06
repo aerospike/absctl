@@ -23,10 +23,16 @@ import (
 )
 
 // The flag sections below are the single mapping between the command line flags and
-// the keys of the YAML configuration file. The docs generator uses them to annotate
-// the YAML schema with the usage of the flags, and the parity tests use them to check
-// that both inputs offer the same settings with the same defaults, and that the
-// sections hold the same flags as the commands.
+// the keys of the YAML configuration file. They are docs and test infrastructure: no
+// command reads them. The docs generator uses them to annotate the YAML schema with
+// the usage of the flags, and the parity tests use them to check that both inputs
+// offer the same settings with the same defaults and that every flag maps to the key
+// that sets the same value.
+//
+// The sections build their own flag sets with the constructors of internal/flags,
+// next to the flag sets that the commands register. The sync tests in internal/cli,
+// which check that the sections hold exactly the flags of the commands, are the
+// contract between the two. BKRS-529 tracks building both from a single source.
 
 // FlagSectionKind is the kind of a group of flags that maps onto one section of the
 // YAML configuration file. Several sections of a command can share a kind, such as
@@ -63,14 +69,25 @@ const (
 	FlagSectionAzureBlob
 )
 
-// YAML section names used by more than one section.
+// Dot paths of the YAML sections that the flag sections map to.
 const (
-	yamlSectionCluster  = "cluster"
-	yamlSectionAwsS3    = "aws.s3"
-	yamlSectionBackup   = "backup"
-	yamlSectionRestore  = "restore"
-	yamlSectionProgress = "progress"
-	yamlSectionAbort    = "abort"
+	yamlSectionApp          = "app"
+	yamlSectionCluster      = "cluster"
+	yamlSectionBackup       = "backup"
+	yamlSectionRestore      = "restore"
+	yamlSectionCompression  = "compression"
+	yamlSectionEncryption   = "encryption"
+	yamlSectionSecretAgent  = "secret-agent"
+	yamlSectionLocalDisk    = "local.disk"
+	yamlSectionAwsS3        = "aws.s3"
+	yamlSectionGcpStorage   = "gcp.storage"
+	yamlSectionAzureBlob    = "azure.blob"
+	yamlSectionList         = "list"
+	yamlSectionValidate     = "validate"
+	yamlSectionProgress     = "progress"
+	yamlSectionAbort        = "abort"
+	yamlSectionOpen         = "open"
+	yamlSectionClearStorage = "clear-storage"
 )
 
 // FlagSection binds a flag set to the section of the YAML configuration file that
@@ -126,7 +143,7 @@ func ScanFlagSections(operation appflags.Operation) []FlagSection {
 			yamlPrefix: opName,
 			yamlPath: func(prefix string, f *pflag.Flag) string {
 				// Deprecated in favor of --bandwidth, which has a YAML key.
-				if f.Name == "nice" {
+				if f.Name == appflags.FlagNice {
 					return ""
 				}
 
@@ -137,7 +154,7 @@ func ScanFlagSections(operation appflags.Operation) []FlagSection {
 		FlagSection{
 			Kind:       FlagSectionCompression,
 			FlagSet:    appflags.NewCompression(operation).NewFlagSet(),
-			yamlPrefix: "compression",
+			yamlPrefix: yamlSectionCompression,
 			yamlPath: func(prefix string, f *pflag.Flag) string {
 				if f.Name == "compress" || f.Name == "compression-level" {
 					return prefix + "." + strings.TrimPrefix(f.Name, "compression-")
@@ -149,7 +166,7 @@ func ScanFlagSections(operation appflags.Operation) []FlagSection {
 		FlagSection{
 			Kind:       FlagSectionEncryption,
 			FlagSet:    appflags.NewEncryption(operation).NewFlagSet(),
-			yamlPrefix: "encryption",
+			yamlPrefix: yamlSectionEncryption,
 			yamlPath: func(prefix string, f *pflag.Flag) string {
 				return prefix + "." + strings.TrimPrefix(f.Name, "encryption-")
 			},
@@ -161,7 +178,7 @@ func ScanFlagSections(operation appflags.Operation) []FlagSection {
 		sections = append(sections, FlagSection{
 			Kind:       FlagSectionLocal,
 			FlagSet:    appflags.NewLocal(operation).NewFlagSet(),
-			yamlPrefix: "local.disk",
+			yamlPrefix: yamlSectionLocalDisk,
 			yamlPath:   trimFlagPrefix("local-"),
 		})
 	}
@@ -176,13 +193,13 @@ func ScanFlagSections(operation appflags.Operation) []FlagSection {
 		FlagSection{
 			Kind:       FlagSectionGcpStorage,
 			FlagSet:    appflags.NewGcpStorage(operation).NewFlagSet(),
-			yamlPrefix: "gcp.storage",
+			yamlPrefix: yamlSectionGcpStorage,
 			yamlPath:   trimFlagPrefix("gcp-"),
 		},
 		FlagSection{
 			Kind:       FlagSectionAzureBlob,
 			FlagSet:    appflags.NewAzureBlob(operation).NewFlagSet(),
-			yamlPrefix: "azure.blob",
+			yamlPrefix: yamlSectionAzureBlob,
 			yamlPath:   trimFlagPrefix("azure-"),
 		},
 	)
@@ -198,8 +215,8 @@ func ServerBackupFlagSections() []FlagSection {
 
 	return append(sharedFlagSections(),
 		operationFlagSection(yamlSectionBackup, appflags.NewServerBackup().NewFlagSet()),
-		operationFlagSection("list", appflags.NewServerBackupList().NewFlagSet()),
-		operationFlagSection("validate", appflags.NewServerBackupValidate().NewFlagSet()),
+		operationFlagSection(yamlSectionList, appflags.NewServerBackupList().NewFlagSet()),
+		operationFlagSection(yamlSectionValidate, appflags.NewServerBackupValidate().NewFlagSet()),
 		operationFlagSection(yamlSectionProgress, appflags.NewServerBackupProgress().NewFlagSet()),
 		operationFlagSection(yamlSectionAbort, appflags.NewServerBackupAbort().NewFlagSet()),
 		secretAgentFlagSection(),
@@ -215,8 +232,8 @@ func ServerRestoreFlagSections() []FlagSection {
 		operationFlagSection(yamlSectionRestore, appflags.NewServerRestore().NewFlagSet()),
 		operationFlagSection(yamlSectionProgress, appflags.NewServerRestoreProgress().NewFlagSet()),
 		operationFlagSection(yamlSectionAbort, appflags.NewServerRestoreAbort().NewFlagSet()),
-		operationFlagSection("open", appflags.NewServerRestoreOpen().NewFlagSet()),
-		operationFlagSection("clear-storage", appflags.NewServerRestoreClearStorage().NewFlagSet()),
+		operationFlagSection(yamlSectionOpen, appflags.NewServerRestoreOpen().NewFlagSet()),
+		operationFlagSection(yamlSectionClearStorage, appflags.NewServerRestoreClearStorage().NewFlagSet()),
 		secretAgentFlagSection(),
 		snapshotS3FlagSection(appflags.NewSnapshotS3(appflags.SnapshotS3ModeRestoreStart).NewFlagSet()),
 	)
@@ -237,7 +254,7 @@ func appFlagSection() FlagSection {
 	return FlagSection{
 		Kind:       FlagSectionApp,
 		FlagSet:    appflags.NewApp().NewFlagSet(),
-		yamlPrefix: "app",
+		yamlPrefix: yamlSectionApp,
 		yamlPath: func(prefix string, f *pflag.Flag) string {
 			// The file itself and the help have no key.
 			if f.Name == appflags.FlagConfig || f.Name == appflags.FlagHelp {
@@ -284,7 +301,7 @@ func secretAgentFlagSection() FlagSection {
 	return FlagSection{
 		Kind:       FlagSectionSecretAgent,
 		FlagSet:    appflags.NewSecretAgent().NewFlagSet(),
-		yamlPrefix: "secret-agent",
+		yamlPrefix: yamlSectionSecretAgent,
 		yamlPath:   trimFlagPrefix("sa-"),
 	}
 }
