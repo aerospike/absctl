@@ -16,6 +16,7 @@ package logging
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -42,7 +43,7 @@ const (
 	testUnrecordedRecs  = "Unrecorded Records"
 	testDryRunOKMsg     = "backup dry run passed"
 	testDryRunBadMsg    = "backup dry run failed"
-	testRecordsReadAttr = "records-read-base="
+	testRecordsReadAttr = "records-read.query-stream.base="
 	testUnrecordedAttr  = "unrecorded-records="
 
 	testBackupIDLabel        = "Backup ID"
@@ -195,8 +196,8 @@ func reportCases() []reportCase {
 			},
 			wantLogged: []string{
 				testDryRunOKMsg, "segments-parsed=false", "skipped-segments=7",
-				"manifest-records-base=3000", "manifest-records-total=4200",
-				"manifest-records-partial=false",
+				"manifest-records.query-stream.base=3000", "manifest-records.total=4200",
+				"manifest-records.partial=false",
 			},
 			wantNotPrinted: []string{testRecordsReadBase, testBytesParsedLabel, testUnrecordedRecs},
 			wantNotLogged:  []string{testRecordsReadAttr, "bytes-parsed=", testUnrecordedAttr},
@@ -209,7 +210,7 @@ func reportCases() []reportCase {
 				testUnrecordedRecs, testUnrecordedRecords,
 			},
 			wantLogged: []string{
-				"segments-parsed=true", testRecordsReadAttr + testParsedBaseRecords, "records-read-total=4224",
+				"segments-parsed=true", testRecordsReadAttr + testParsedBaseRecords, "records-read.total=4224",
 				"bytes-parsed=5000000", testUnrecordedAttr + testUnrecordedRecords,
 			},
 		},
@@ -476,22 +477,22 @@ func TestServerValidationReportFieldsAgree(t *testing.T) {
 		{"Unrecorded Segments", "unrecorded-segments"},
 		{testUnrecordedRecs, "unrecorded-records"},
 		{"Manifest Problems", "manifest-problems"},
-		{"Records Base", "manifest-records-base"},
-		{"Records Incremental", "manifest-records-incremental"},
-		{"Records Unclassified", "manifest-records-unclassified"},
-		{"Records Change Stream", "manifest-records-change-stream"},
-		{testRecordsTotalLabel, "manifest-records-total"},
-		{"Records Partial", "manifest-records-partial"},
+		{groupIndent + "Records Base", "manifest-records.query-stream.base"},
+		{groupIndent + "Records Incremental", "manifest-records.query-stream.incremental"},
+		{groupIndent + "Records Unclassified", "manifest-records.query-stream.unclassified"},
+		{groupIndent + "Records", "manifest-records.change-stream.records"},
+		{testRecordsTotalLabel, "manifest-records.total"},
+		{"Records Partial", "manifest-records.partial"},
 		{testTotalSegmentsLabel, "total-segments"},
 		{"Checked Segments", "checked-segments"},
 		{"Valid Segments", "valid-segments"},
 		{"Invalid Segments", "invalid-segments"},
 		{testSkippedSegmentsLabel, "skipped-segments"},
-		{testRecordsReadBase, "records-read-base"},
-		{"Records Read Incremental", "records-read-incremental"},
-		{"Records Read Unclassified", "records-read-unclassified"},
-		{"Records Read Change Stream", "records-read-change-stream"},
-		{testRecordsReadTotal, "records-read-total"},
+		{groupIndent + testRecordsReadBase, "records-read.query-stream.base"},
+		{groupIndent + "Records Read Incremental", "records-read.query-stream.incremental"},
+		{groupIndent + "Records Read Unclassified", "records-read.query-stream.unclassified"},
+		{groupIndent + "Records Read", "records-read.change-stream.records"},
+		{testRecordsReadTotal, "records-read.total"},
 		{testBytesParsedLabel, "bytes-parsed"},
 	}
 
@@ -508,4 +509,90 @@ func TestServerValidationReportFieldsAgree(t *testing.T) {
 
 		lastPrinted, lastLogged = printed, logged
 	}
+}
+
+// TestPrintServerValidationReportRecordGroups is not parallel: the printer
+// writes to a package level writer that captureOutput swaps.
+func TestPrintServerValidationReportRecordGroups(t *testing.T) {
+	output := captureOutput(t, func() {
+		printServerValidationReport(newParsedValidationReport(), "")
+	})
+
+	tests := []struct {
+		name string
+		want string
+	}{
+		{
+			name: "manifest records",
+			want: groupQueryStream + testNewline +
+				indent(groupIndent+"Records Base") + "3000\n" +
+				indent(groupIndent+"Records Incremental") + "1000\n" +
+				indent(groupIndent+"Records Unclassified") + "150\n" +
+				groupChangeStream + testNewline +
+				indent(groupIndent+"Records") + "50\n" +
+				indent(testRecordsTotalLabel) + "4200\n",
+		},
+		{
+			name: "records read",
+			want: groupQueryStream + testNewline +
+				indent(groupIndent+testRecordsReadBase) + testParsedBaseRecords + testNewline +
+				indent(groupIndent+"Records Read Incremental") + "1001\n" +
+				indent(groupIndent+"Records Read Unclassified") + "171\n" +
+				groupChangeStream + testNewline +
+				indent(groupIndent+"Records Read") + "51\n" +
+				indent(testRecordsReadTotal) + "4224\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Contains(t, output, tt.want)
+		})
+	}
+}
+
+func TestLogServerValidationReportRecordGroups(t *testing.T) {
+	t.Parallel()
+
+	type streamCounts struct {
+		QueryStream struct {
+			Base         int64 `json:"base"`
+			Incremental  int64 `json:"incremental"`
+			Unclassified int64 `json:"unclassified"`
+		} `json:"query-stream"`
+		ChangeStream struct {
+			Records int64 `json:"records"`
+		} `json:"change-stream"`
+		Total int64 `json:"total"`
+	}
+
+	var buf bytes.Buffer
+
+	logServerValidationReport(newParsedValidationReport(), "", slog.New(slog.NewJSONHandler(&buf, nil)))
+
+	var got struct {
+		ManifestRecords struct {
+			streamCounts
+
+			Partial bool `json:"partial"`
+		} `json:"manifest-records"`
+		RecordsRead streamCounts `json:"records-read"`
+	}
+
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &got))
+
+	mr := got.ManifestRecords
+	assert.Equal(t, int64(3000), mr.QueryStream.Base)
+	assert.Equal(t, int64(1000), mr.QueryStream.Incremental)
+	assert.Equal(t, int64(150), mr.QueryStream.Unclassified)
+	assert.Equal(t, int64(50), mr.ChangeStream.Records)
+	assert.Equal(t, int64(4200), mr.Total)
+	assert.False(t, mr.Partial)
+
+	rr := got.RecordsRead
+	assert.Equal(t, int64(3001), rr.QueryStream.Base)
+	assert.Equal(t, int64(1001), rr.QueryStream.Incremental)
+	assert.Equal(t, int64(171), rr.QueryStream.Unclassified)
+	assert.Equal(t, int64(51), rr.ChangeStream.Records)
+	assert.Equal(t, int64(4224), rr.Total)
 }
