@@ -26,6 +26,15 @@ const (
 	headerManifests    = "Manifests"
 	headerSegments     = "Segments"
 
+	groupQueryStream  = "Query Stream"
+	groupChangeStream = "Change Stream"
+	// groupIndent shifts the metrics of a group under its title. It is part of
+	// the label, so the values stay aligned with the ungrouped metrics.
+	groupIndent = "  "
+
+	attrQueryStream  = "query-stream"
+	attrChangeStream = "change-stream"
+
 	resultPassed = "passed"
 	resultFailed = "failed"
 
@@ -122,11 +131,7 @@ func printManifestMetrics(r *sModels.ValidationReport) {
 	}
 
 	printMetric("Manifest Problems", m.Problems)
-	printMetric("Records Base", mr.BaseRound)
-	printMetric("Records Incremental", mr.IncrementalRound)
-	printMetric("Records Unclassified", mr.Unclassified)
-	printMetric("Records Change Stream", mr.ChangeStream)
-	printMetric("Records Total", mr.Total)
+	printRecordCounts("Records", manifestRecordCounts(mr))
 	printMetric("Records Partial", mr.Partial)
 }
 
@@ -144,12 +149,68 @@ func printSegmentMetrics(r *sModels.ValidationReport) {
 		return
 	}
 
-	printMetric("Records Read Base", r.BaseRoundRecords)
-	printMetric("Records Read Incremental", r.IncrementalRoundRecords)
-	printMetric("Records Read Unclassified", r.UnclassifiedRecords)
-	printMetric("Records Read Change Stream", r.ChangeStreamRecords)
-	printMetric("Records Read Total", r.TotalRecords)
+	printRecordCounts("Records Read", segmentRecordCounts(r))
 	printMetric("Bytes Parsed", r.TotalBytes)
+}
+
+// recordCounts are the records of a backup split by the stream that saved them:
+// the query stream by round, and the change stream.
+type recordCounts struct {
+	base         int64
+	incremental  int64
+	unclassified int64
+	changeStream int64
+	total        int64
+}
+
+// manifestRecordCounts are the records the manifests record.
+func manifestRecordCounts(mr *sModels.ManifestRecordCounts) recordCounts {
+	return recordCounts{
+		base:         mr.BaseRound,
+		incremental:  mr.IncrementalRound,
+		unclassified: mr.Unclassified,
+		changeStream: mr.ChangeStream,
+		total:        mr.Total,
+	}
+}
+
+// segmentRecordCounts are the records read out of the checked segments.
+func segmentRecordCounts(r *sModels.ValidationReport) recordCounts {
+	return recordCounts{
+		base:         r.BaseRoundRecords,
+		incremental:  r.IncrementalRoundRecords,
+		unclassified: r.UnclassifiedRecords,
+		changeStream: r.ChangeStreamRecords,
+		total:        r.TotalRecords,
+	}
+}
+
+// printRecordCounts prints the counts grouped by stream, every label starting
+// with prefix, and their total after the groups.
+func printRecordCounts(prefix string, c recordCounts) {
+	printToOutWriter(groupQueryStream)
+	printMetric(groupIndent+prefix+" Base", c.base)
+	printMetric(groupIndent+prefix+" Incremental", c.incremental)
+	printMetric(groupIndent+prefix+" Unclassified", c.unclassified)
+	printToOutWriter(groupChangeStream)
+	printMetric(groupIndent+prefix, c.changeStream)
+	printMetric(prefix+" Total", c.total)
+}
+
+// recordCountsAttrs are the log attributes of the counts, grouped the way
+// printRecordCounts groups them.
+func recordCountsAttrs(c recordCounts) []any {
+	return []any{
+		slog.Group(attrQueryStream,
+			slog.Int64("base", c.base),
+			slog.Int64("incremental", c.incremental),
+			slog.Int64("unclassified", c.unclassified),
+		),
+		slog.Group(attrChangeStream,
+			slog.Int64("records", c.changeStream),
+		),
+		slog.Int64("total", c.total),
+	}
 }
 
 // totalSegments is the number of segments the backup holds, or unknownCount when
@@ -249,19 +310,17 @@ func manifestAttrs(r *sModels.ValidationReport) []any {
 		attrs = append(attrs, slog.Int64("unrecorded-records", m.UnrecordedRecords))
 	}
 
+	records := recordCountsAttrs(manifestRecordCounts(mr))
+	records = append(records, slog.Bool("partial", mr.Partial))
+
 	return append(attrs,
 		slog.Int64("manifest-problems", m.Problems),
-		slog.Int64("manifest-records-base", mr.BaseRound),
-		slog.Int64("manifest-records-incremental", mr.IncrementalRound),
-		slog.Int64("manifest-records-unclassified", mr.Unclassified),
-		slog.Int64("manifest-records-change-stream", mr.ChangeStream),
-		slog.Int64("manifest-records-total", mr.Total),
-		slog.Bool("manifest-records-partial", mr.Partial),
+		slog.Group("manifest-records", records...),
 	)
 }
 
 func segmentAttrs(r *sModels.ValidationReport) []any {
-	const maxSegmentAttrs = 11
+	const maxSegmentAttrs = 7
 
 	// A log reader parses numbers, so an unknown total stays the -1 the report
 	// gives it rather than a word.
@@ -279,11 +338,7 @@ func segmentAttrs(r *sModels.ValidationReport) []any {
 	}
 
 	return append(attrs,
-		slog.Int64("records-read-base", r.BaseRoundRecords),
-		slog.Int64("records-read-incremental", r.IncrementalRoundRecords),
-		slog.Int64("records-read-unclassified", r.UnclassifiedRecords),
-		slog.Int64("records-read-change-stream", r.ChangeStreamRecords),
-		slog.Int64("records-read-total", r.TotalRecords),
+		slog.Group("records-read", recordCountsAttrs(segmentRecordCounts(r))...),
 		slog.Int64("bytes-parsed", r.TotalBytes),
 	)
 }
