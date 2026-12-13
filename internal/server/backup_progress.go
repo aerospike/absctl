@@ -152,7 +152,7 @@ func (s *Service) reportBackupProgress(
 		// The state is the job's outcome only once the job has finished on every node:
 		// a node that failed is aborted next, and one that completed may still fail its
 		// final flush.
-		if !status.IsFinished() {
+		if status.FinishTime.IsZero() {
 			return mode == reportOnce, nextPoll(snap, now), nil
 		}
 

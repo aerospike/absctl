@@ -135,7 +135,7 @@ func (s *Service) waitForBackupAbort(
 // backupAbortOutcome says what the status of a job that was asked to stop means for the
 // abort. The abort is pending until the job has finished on every node.
 func backupAbortOutcome(status *infomodels.ResponseBackupState) abortOutcome {
-	if !status.IsFinished() {
+	if status.FinishTime.IsZero() {
 		return abortPending
 	}
 
@@ -192,7 +192,7 @@ func (s *Service) backupIsRunning(
 
 	// A job that has finished is still reported for a while, and holds nothing left to
 	// abort. Naming the state it ended in says why the abort did nothing.
-	if status.IsFinished() {
+	if !status.FinishTime.IsZero() {
 		s.logger.Info(msgNoRunningBackup,
 			slog.String("backup-id", jobID),
 			slog.String("state", backupStateLabel(status.State)))
