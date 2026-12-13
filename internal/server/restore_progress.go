@@ -217,9 +217,7 @@ func (s *Service) reportRestoreProgress(
 		printer.Print(ctx, snap, now)
 
 		if terminalRestoreStates[status.State] {
-			// A restore has no stage that tells it is close to its end, so one read again
-			// after a gap may have ended at any time in it.
-			detected := detectedEnd(now, w.gapSince, sawRunning, false)
+			detected := detectedEnd(now, w.gapSince, sawRunning)
 			times := finishedJobTimes(status.StartTime, status.FinishTime, detected)
 			s.reportRestore(namespace, jobID, status, times, backups)
 
