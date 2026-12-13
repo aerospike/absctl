@@ -132,13 +132,6 @@ func (s *Service) reportBackupProgress(
 ) error {
 	printer := newProgressPrinter(s.logger, msgBackupProgress)
 
-	var (
-		// sawRunning is set once the watch has read the job before it ended, and
-		// lastState is the state it read the job in last, see detectedEnd.
-		sawRunning bool
-		lastState  infomodels.BackupState
-	)
-
 	w := s.newBackupWatch(client, jobID, mode.unseenLookups(),
 		func(ctx context.Context, last *infomodels.ResponseBackupState, seen bool, missedSince time.Time) error {
 			if !seen {
@@ -156,13 +149,20 @@ func (s *Service) reportBackupProgress(
 
 		printer.Print(ctx, snap, now)
 
-		// BackupStateAborting is not terminal: the job is still winding down and keeps
-		// reporting until it reaches BackupStateAborted or leaves the cluster status.
+		// The state is the job's outcome only once the job has finished on every node:
+		// a node that failed is aborted next, and one that completed may still fail its
+		// final flush.
+		if !status.IsFinished() {
+			return mode == reportOnce, nextPoll(snap, now), nil
+		}
+
 		switch status.State {
-		case infomodels.BackupStateComplete:
-			// A job last read in one of the completionStates was close to its end.
-			detected := detectedEnd(now, w.gapSince, sawRunning, completionStates[lastState])
-			times := finishedJobTimes(status.StartTime, status.FinishTime, detected)
+		case infomodels.BackupStateFailed:
+			return true, 0, terminalStateError(errBackupFailed, jobID, status.ErrorReason)
+		case infomodels.BackupStateAborted:
+			return true, 0, terminalStateError(errBackupAborted, jobID, status.ErrorReason)
+		default:
+			times := logging.JobTimes{Start: status.StartTime, Finish: status.FinishTime}
 
 			// The records the job failed to read are reported after the backup report,
 			// which is printed whatever their count.
@@ -170,15 +170,7 @@ func (s *Service) reportBackupProgress(
 				s.printBackupReport(ctx, l, jobID, times),
 				s.reportMissingRecords(jobID, status),
 			)
-		case infomodels.BackupStateFailed:
-			return true, 0, terminalStateError(errBackupFailed, jobID, status.ErrorReason)
-		case infomodels.BackupStateAborted:
-			return true, 0, terminalStateError(errBackupAborted, jobID, status.ErrorReason)
 		}
-
-		sawRunning, lastState = true, status.State
-
-		return mode == reportOnce, nextPoll(snap, now), nil
 	}
 
 	w.vanished = func(last *infomodels.ResponseBackupState, misses int) bool {
@@ -285,9 +277,9 @@ func backupStatus(
 // The job left the status before the cluster reported its finish time. A job last seen
 // in one of the completionStates was close to its end, so its duration is measured up to
 // missedSince, when the first lookup that missed it started, see finishedJobTimes. The
-// watch read it running then: a job in a terminal state ends the watch before it can go
-// missing. A job last seen mid-backup may have run on through the whole gap, which takes
-// minutes, so its duration is not known.
+// watch read it running then: a finished job ends the watch before it can go missing. A
+// job last seen mid-backup may have run on through the whole gap, which takes minutes, so
+// its duration is not known.
 func (s *Service) reportMissingBackup(
 	ctx context.Context,
 	l metadataGetter,
@@ -356,9 +348,8 @@ func (s *Service) reportBackup(md *servermodels.Metadata, times logging.JobTimes
 }
 
 // finishedJobTimes returns when a finished job ran. The finish time is the one the cluster
-// reported. The cluster may report none: it drops a finished backup job soon after it
-// completes, often before the watch reads its finish time, and a node that has not
-// reported its own finish leaves the merged one empty, for a backup and a restore alike.
+// reported. The cluster may report none: a backup job that left the status has none, and
+// a restore node that has not reported its own finish leaves the merged one empty.
 // The finish time is then detected, when the watch saw the job end, see detectedEnd, and
 // is not known when detected is zero. A detected end is late by up to the time between
 // the last lookup that saw the job running and detected. It is also off by any skew
@@ -379,20 +370,14 @@ func finishedJobTimes(start, reported, detected time.Time) logging.JobTimes {
 // or zero when that moment says too little of the real end to measure the duration up
 // to. sawRunning tells that the watch read the job running before: a job read terminal
 // at the first look may have ended long before the watch began. gapSince is the start of
-// the gap the watch read the job after, zero when there was none. Such a job ended in the
-// gap: when it was close to its end before the gap, as closeToEnd tells, it ended soon
-// after the gap began, and otherwise at any time in it, which takes minutes.
-func detectedEnd(now, gapSince time.Time, sawRunning, closeToEnd bool) time.Time {
-	switch {
-	case !sawRunning:
-		return time.Time{}
-	case gapSince.IsZero():
-		return now
-	case closeToEnd:
-		return gapSince
-	default:
+// the gap the watch read the job after, zero when there was none. Such a job ended at any
+// time in the gap, which takes minutes.
+func detectedEnd(now, gapSince time.Time, sawRunning bool) time.Time {
+	if !sawRunning || !gapSince.IsZero() {
 		return time.Time{}
 	}
+
+	return now
 }
 
 // fetchMetadata reads the backup manifest from object storage. Only a missing manifest is
