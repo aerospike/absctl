@@ -31,8 +31,9 @@ const msgNoRunningRestore = "no running restore found, nothing to abort"
 // an abort has nothing left to do for. The server refuses to abort a FAILED job: a failed
 // cold restore is released with "snapshot-restore open" instead.
 //
-// RestoreStateUnknown is deliberately not one of them either, for the same reason as in
-// terminalBackupStates.
+// RestoreStateUnknown is deliberately not one of them: a state that could not be read says
+// nothing about whether the job runs, and refusing the abort on it would leave a running
+// restore with no way to stop it.
 var terminalRestoreStates = map[infomodels.RestoreState]bool{
 	infomodels.RestoreStateComplete: true,
 	infomodels.RestoreStateFailed:   true,
