@@ -125,28 +125,26 @@ func TestServiceReportBackupProgress(t *testing.T) {
 			wantLogs:  []string{logBackupReport, logDuration},
 		},
 		{
-			// A job read for the first time when it is already complete may have ended
-			// long before the watch began, so the time the watch read it is no estimate
-			// of when it finished.
-			name:        "reports no duration for a job first seen complete without a finish time",
-			mode:        followJob,
-			answers:     []statusAnswer{{status: testStatus(infomodels.BackupStateComplete, 100)}},
-			wantCalls:   1,
-			wantLogs:    []string{logBackupReport},
-			notWantLogs: []string{logDurationKey},
-		},
-		{
-			// A job seen running and then complete ended between the two lookups, so the
-			// lookup that read it complete is close enough to estimate the duration, see
-			// TestServiceBackupDurationEstimate for its value.
-			name: "estimates the duration of a job seen running and then complete without a finish time",
+			// A node reports the job complete before its final flush.
+			name: "keeps watching a complete job until it has finished on every node",
 			mode: followJob,
 			answers: []statusAnswer{
-				{status: testStatus(infomodels.BackupStateFinalDraining, 97)},
 				{status: testStatus(infomodels.BackupStateComplete, 100)},
+				{status: testFinishedStatus(infomodels.BackupStateComplete, 100)},
 			},
 			wantCalls: 2,
-			wantLogs:  []string{logBackupReport, logDurationKey},
+			wantLogs:  []string{logBackupReport, logDuration},
+		},
+		{
+			name: "fails on a complete job that then failed its final flush",
+			mode: followJob,
+			answers: []statusAnswer{
+				{status: testStatus(infomodels.BackupStateComplete, 100)},
+				{status: testFailedStatus(infomodels.BackupStateFailed)},
+			},
+			wantErr:     errBackupFailed,
+			wantCalls:   2,
+			notWantLogs: []string{logBackupReport},
 		},
 		{
 			// The cluster drops the job state right after finishing the backup. The job
@@ -173,7 +171,7 @@ func TestServiceReportBackupProgress(t *testing.T) {
 				{status: testStatus(infomodels.BackupStateBaseScanActive, 3)},
 				{err: asinfo.ErrNotFound},
 				{status: testStatus(infomodels.BackupStateBaseScanActive, 47)},
-				{status: testStatus(infomodels.BackupStateComplete, 100)},
+				{status: testFinishedStatus(infomodels.BackupStateComplete, 100)},
 			},
 			wantCalls: 4,
 			wantLogs:  []string{logBackupReport},
@@ -190,7 +188,7 @@ func TestServiceReportBackupProgress(t *testing.T) {
 					repeatNotFound(vanishedJobConfirmations*3)...,
 				),
 				statusAnswer{status: testStatus(infomodels.BackupStateIncrScanActive, 95)},
-				statusAnswer{status: testStatus(infomodels.BackupStateComplete, 100)},
+				statusAnswer{status: testFinishedStatus(infomodels.BackupStateComplete, 100)},
 			),
 			wantCalls: vanishedJobConfirmations*3 + 3,
 			wantLogs:  []string{logBackupReport},
@@ -255,7 +253,7 @@ func TestServiceReportBackupProgress(t *testing.T) {
 			answers: append(
 				repeatNotFound(startedJobConfirmations-1),
 				statusAnswer{status: testStatus(infomodels.BackupStateBaseScanActive, 7)},
-				statusAnswer{status: testStatus(infomodels.BackupStateComplete, 100)},
+				statusAnswer{status: testFinishedStatus(infomodels.BackupStateComplete, 100)},
 			),
 			wantCalls: startedJobConfirmations + 1,
 			wantLogs:  []string{logBackupReport},
@@ -391,9 +389,21 @@ func TestServiceReportBackupProgress(t *testing.T) {
 		{
 			name:      "fails on a failed backup",
 			mode:      followJob,
-			answers:   []statusAnswer{{status: testStatus(infomodels.BackupStateFailed, 42)}},
+			answers:   []statusAnswer{{status: testFinishedStatus(infomodels.BackupStateFailed, 42)}},
 			wantErr:   errBackupFailed,
 			wantCalls: 1,
+		},
+		{
+			// The cluster aborts a job that failed on a node, and the job has not
+			// finished until it does.
+			name: "keeps watching a failed job until the cluster aborts it",
+			mode: followJob,
+			answers: []statusAnswer{
+				{status: testStatus(infomodels.BackupStateFailed, 42)},
+				{status: testFinishedStatus(infomodels.BackupStateAborted, 42)},
+			},
+			wantErr:   errBackupAborted,
+			wantCalls: 2,
 		},
 		{
 			// The reason is the only thing that says why the job died, so it belongs in
@@ -438,6 +448,15 @@ func TestServiceReportBackupProgress(t *testing.T) {
 			name:        "prints once when watching is disabled",
 			mode:        reportOnce,
 			answers:     []statusAnswer{{status: testStatus(infomodels.BackupStateBaseScanActive, 5)}},
+			wantCalls:   1,
+			wantLogs:    []string{msgBackupProgress},
+			notWantLogs: []string{logBackupReport},
+		},
+		{
+			// A failed job that has not finished has no outcome to report yet.
+			name:        "prints a failed job that has not finished once without an error",
+			mode:        reportOnce,
+			answers:     []statusAnswer{{status: testStatus(infomodels.BackupStateFailed, 42)}},
 			wantCalls:   1,
 			wantLogs:    []string{msgBackupProgress},
 			notWantLogs: []string{logBackupReport},
@@ -865,7 +884,6 @@ func TestDetectedEnd(t *testing.T) {
 		name           string
 		giveGapSince   time.Time
 		giveSawRunning bool
-		giveCloseToEnd bool
 		want           time.Time
 	}{
 		{
@@ -879,23 +897,14 @@ func TestDetectedEnd(t *testing.T) {
 			name: "never seen running",
 		},
 		{
-			// A job close to its end before the gap ended soon after the gap began.
-			name:           "after a gap, close to its end before it",
-			giveGapSince:   gapSince,
-			giveSawRunning: true,
-			giveCloseToEnd: true,
-			want:           gapSince,
-		},
-		{
-			// A job in the middle of its work before the gap ended at any time in it.
-			name:           "after a gap, mid-work before it",
+			// A job read again after a gap ended at any time in it.
+			name:           "after a gap",
 			giveGapSince:   gapSince,
 			giveSawRunning: true,
 		},
 		{
-			name:           "after a gap, never seen running",
-			giveGapSince:   gapSince,
-			giveCloseToEnd: true,
+			name:         "after a gap, never seen running",
+			giveGapSince: gapSince,
 		},
 	}
 
@@ -903,7 +912,7 @@ func TestDetectedEnd(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := detectedEnd(now, tt.giveGapSince, tt.giveSawRunning, tt.giveCloseToEnd)
+			got := detectedEnd(now, tt.giveGapSince, tt.giveSawRunning)
 
 			assert.Equal(t, tt.want, got)
 		})
@@ -933,12 +942,8 @@ func TestServiceBackupDurationEstimate(t *testing.T) {
 	tests := []struct {
 		name    string
 		answers func() []statusAnswer
-		// wantFinishCall is the lookup the duration is measured up to: to its start, or
-		// with wantAfterLookup to when it answered. wantNoDuration is for a report that
-		// cannot tell how long the backup took.
-		wantFinishCall  int
-		wantAfterLookup bool
-		wantNoDuration  bool
+		// wantFinishCall is the lookup the duration is measured up to the start of.
+		wantFinishCall int
 	}{
 		{
 			// The job was gone by the time the first lookup that missed it started.
@@ -961,43 +966,6 @@ func TestServiceBackupDurationEstimate(t *testing.T) {
 			},
 			wantFinishCall: 3,
 		},
-		{
-			// The job ended before the lookup that read it complete answered, which takes
-			// a while here so that its start and its answer are told apart.
-			name: "job seen complete without a finish time",
-			answers: func() []statusAnswer {
-				return []statusAnswer{
-					{status: testStatus(infomodels.BackupStateFinalDraining, 97)},
-					{status: testStatus(infomodels.BackupStateComplete, 100), delay: retryDelay},
-				}
-			},
-			wantFinishCall:  1,
-			wantAfterLookup: true,
-		},
-		{
-			// A job close to its end before a gap, read complete after it, ended soon
-			// after the gap began.
-			name: "job seen complete after a gap that began near its end",
-			answers: func() []statusAnswer {
-				return append(
-					append([]statusAnswer{{status: testStatus(infomodels.BackupStateFinalDraining, 97)}},
-						misses(vanishedJobConfirmations-1)...),
-					statusAnswer{status: testStatus(infomodels.BackupStateComplete, 100)})
-			},
-			wantFinishCall: 1,
-		},
-		{
-			// A job in the middle of its work before a gap, read complete after it, may
-			// have ended at any time in the gap, which takes minutes.
-			name: "job seen complete after a gap that began mid-backup",
-			answers: func() []statusAnswer {
-				return append(
-					append([]statusAnswer{{status: testStatus(infomodels.BackupStateIncrScanActive, 60)}},
-						misses(vanishedJobConfirmations*3)...),
-					statusAnswer{status: testStatus(infomodels.BackupStateComplete, 100)})
-			},
-			wantNoDuration: true,
-		},
 	}
 
 	for _, tt := range tests {
@@ -1015,19 +983,9 @@ func TestServiceBackupDurationEstimate(t *testing.T) {
 				require.NoError(t, svc.reportBackupProgress(t.Context(), status, metadata, testJobID, followJob))
 				require.Contains(t, buf.String(), logBackupReport)
 
-				if tt.wantNoDuration {
-					assert.NotContains(t, buf.String(), logDurationKey)
-
-					return
-				}
-
 				require.Greater(t, len(status.callTimes), tt.wantFinishCall)
 
 				finish := status.callTimes[tt.wantFinishCall]
-				if tt.wantAfterLookup {
-					finish = finish.Add(answers[tt.wantFinishCall].delay)
-				}
-
 				want := finish.Sub(answers[0].status.StartTime).Round(time.Second)
 
 				assert.Contains(t, buf.String(), logDurationKey+want.String())
