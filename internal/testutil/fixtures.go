@@ -68,7 +68,7 @@ func NewBackupFile(t *testing.T, namespace, set string) []byte {
 		Generation: 1,
 	}}
 
-	encoder := asb.NewEncoder(asb.NewEncoderConfig(namespace, false, bgmodels.SIndexInfo{}))
+	encoder := asb.NewEncoder(asb.NewEncoderConfig(namespace, false, false, bgmodels.SIndexInfo{}))
 
 	data, err := encoder.EncodeToken(bgmodels.NewRecordToken(record, 0, nil), encoder.GetHeader(true))
 	require.NoError(t, err)
