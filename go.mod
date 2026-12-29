@@ -8,7 +8,7 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.15.0
 	github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.4
 	github.com/aerospike/aerospike-client-go/v8 v8.11.0
-	github.com/aerospike/backup-go v0.13.1-0.20261208070426-0e4e70064487
+	github.com/aerospike/backup-go v0.13.1-0.20261223093532-ff5f0223839e
 	github.com/aerospike/tools-common-go v0.5.1
 	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/aws-sdk-go-v2/config v1.34.3
