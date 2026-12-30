@@ -60,6 +60,8 @@ standard output (`--output-file -` without object storage).
 
 ## Installation
 
+Upgrading from an earlier version? See the [Migration Guide](docs/migration.md) for changes in behavior.
+
 `absctl` ships as DEB and RPM packages and a macOS `.pkg` installer, attached to each
 [GitHub Release](https://github.com/aerospike/absctl/releases), and as a Docker image. Every Linux package
 is built per distribution, so pick the file whose distro tag matches your system: `ubuntu22.04`,
