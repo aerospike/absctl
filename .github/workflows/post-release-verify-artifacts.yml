@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Released version to verify (must match a published GitHub Release, e.g. v1.3.0)
+        description: Released version to verify (must match a published GitHub Release, e.g. vX.Y.Z)
         required: true
         type: string
 

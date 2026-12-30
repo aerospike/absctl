@@ -77,8 +77,8 @@ wget https://github.com/aerospike/absctl/releases/download/v<version>/absctl_<ve
 sudo dpkg -i absctl_<version>_<arch>_<distro>.deb
 
 # for example
-wget https://github.com/aerospike/absctl/releases/download/v1.2.0/absctl_1.2.0_amd64_ubuntu24.04.deb
-sudo dpkg -i absctl_1.2.0_amd64_ubuntu24.04.deb
+wget https://github.com/aerospike/absctl/releases/download/v1.4.0/absctl_1.4.0_amd64_ubuntu24.04.deb
+sudo dpkg -i absctl_1.4.0_amd64_ubuntu24.04.deb
 ```
 
 **rpm:**
@@ -88,8 +88,8 @@ wget https://github.com/aerospike/absctl/releases/download/v<version>/absctl-<ve
 sudo rpm -i absctl-<version>-1.<distro>.<arch>.rpm
 
 # for example
-wget https://github.com/aerospike/absctl/releases/download/v1.2.0/absctl-1.2.0-1.el9.x86_64.rpm
-sudo rpm -i absctl-1.2.0-1.el9.x86_64.rpm
+wget https://github.com/aerospike/absctl/releases/download/v1.4.0/absctl-1.4.0-1.el9.x86_64.rpm
+sudo rpm -i absctl-1.4.0-1.el9.x86_64.rpm
 ```
 
 ### macOS
@@ -106,8 +106,8 @@ curl -LO https://github.com/aerospike/absctl/releases/download/v<version>/absctl
 sudo installer -pkg absctl-<version>-macos-arm64.pkg -target /
 
 # for example
-curl -LO https://github.com/aerospike/absctl/releases/download/v1.2.0/absctl-1.2.0-macos-arm64.pkg
-sudo installer -pkg absctl-1.2.0-macos-arm64.pkg -target /
+curl -LO https://github.com/aerospike/absctl/releases/download/v1.4.0/absctl-1.4.0-macos-arm64.pkg
+sudo installer -pkg absctl-1.4.0-macos-arm64.pkg -target /
 ```
 
 Note that the file name carries the version without the leading `v`, unlike the release tag in the URL.
@@ -116,7 +116,7 @@ Each package is published with a `.sha256` checksum and a detached `.asc` GPG si
 
 ### Docker
 
-Image tags carry no leading `v` (for example `1.2.0` for release `v1.2.0`):
+Image tags carry no leading `v` (for example `1.4.0` for release `v1.4.0`):
 
 ```bash
 docker pull aerospike/absctl:<version>
