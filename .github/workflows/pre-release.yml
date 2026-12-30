@@ -422,9 +422,9 @@ jobs:
           # bump the two expected-.pkg-count checks below back to 2.
           #
           # One runner per architecture, and only one: every Apple-silicon image
-          # (macos-14/15/26) builds a byte-identical CGO_ENABLED=0 binary, so a second
+          # (macos-15/26) builds a byte-identical CGO_ENABLED=0 binary, so a second
           # arm64 leg would just race the first one to the same artifact name.
-          - runner: macos-14
+          - runner: macos-15
             arch: arm64
     name: build-mac-packages (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
@@ -541,7 +541,7 @@ jobs:
       signing-identity: ${{ vars.APPLE_SIGNING_IDENTITY }}
       installer-identity: ${{ vars.APPLE_INSTALLER_IDENTITY }}
       notarize: true
-      runs-on: macos-14
+      runs-on: macos-15
       gh-retention-days: 1
     secrets:
       # apple-cert-password is deliberately absent: the org .p12 secrets are unencrypted
@@ -725,7 +725,7 @@ jobs:
     needs: [sign-packages]
     permissions:
       contents: read
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
