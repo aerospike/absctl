@@ -37,7 +37,30 @@ absctl [command] [flags]
 
 Run `absctl <command> --help` for flags and usage details.
 
+### Exit Codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | The command succeeded |
+| `1` | The command failed |
+| `3` | `snapshot-backup` completed, but the server failed to read some records, which are missing from the backup |
+| `128+N` | The command was stopped by signal `N` and exited on its own: `130` for `SIGINT` (Ctrl+C), `143` for `SIGTERM` |
+
+`snapshot-backup` learns how many records the server failed to read from the job status. When the
+job drops out of the cluster status before its final status is read, that count comes from the last
+status read, so an exit code of `0` does not guarantee that no records were lost.
+
+The first `SIGINT` or `SIGTERM` stops the command gracefully. A second one terminates the process
+with the signal itself, which a shell reports as `128+N` too. A process started with `SIGINT`
+ignored, such as a background job, ignores the second `SIGINT` as well; send `SIGTERM` instead.
+
+`backup --remove-artifacts` only cleans the backup target and runs no backup. It exits with `0` once
+the target is cleaned, and fails with `1` when combined with `--continue`, `--estimate` or output to
+standard output (`--output-file -` without object storage).
+
 ## Installation
+
+Upgrading from an earlier version? See the [Migration Guide](docs/migration.md) for changes in behavior.
 
 `absctl` ships as DEB and RPM packages and a macOS `.pkg` installer, attached to each
 [GitHub Release](https://github.com/aerospike/absctl/releases), and as a Docker image. Every Linux package
@@ -54,8 +77,8 @@ wget https://github.com/aerospike/absctl/releases/download/v<version>/absctl_<ve
 sudo dpkg -i absctl_<version>_<arch>_<distro>.deb
 
 # for example
-wget https://github.com/aerospike/absctl/releases/download/v1.2.0/absctl_1.2.0_amd64_ubuntu24.04.deb
-sudo dpkg -i absctl_1.2.0_amd64_ubuntu24.04.deb
+wget https://github.com/aerospike/absctl/releases/download/v1.4.0/absctl_1.4.0_amd64_ubuntu24.04.deb
+sudo dpkg -i absctl_1.4.0_amd64_ubuntu24.04.deb
 ```
 
 **rpm:**
@@ -65,8 +88,8 @@ wget https://github.com/aerospike/absctl/releases/download/v<version>/absctl-<ve
 sudo rpm -i absctl-<version>-1.<distro>.<arch>.rpm
 
 # for example
-wget https://github.com/aerospike/absctl/releases/download/v1.2.0/absctl-1.2.0-1.el9.x86_64.rpm
-sudo rpm -i absctl-1.2.0-1.el9.x86_64.rpm
+wget https://github.com/aerospike/absctl/releases/download/v1.4.0/absctl-1.4.0-1.el9.x86_64.rpm
+sudo rpm -i absctl-1.4.0-1.el9.x86_64.rpm
 ```
 
 ### macOS
@@ -83,8 +106,8 @@ curl -LO https://github.com/aerospike/absctl/releases/download/v<version>/absctl
 sudo installer -pkg absctl-<version>-macos-arm64.pkg -target /
 
 # for example
-curl -LO https://github.com/aerospike/absctl/releases/download/v1.2.0/absctl-1.2.0-macos-arm64.pkg
-sudo installer -pkg absctl-1.2.0-macos-arm64.pkg -target /
+curl -LO https://github.com/aerospike/absctl/releases/download/v1.4.0/absctl-1.4.0-macos-arm64.pkg
+sudo installer -pkg absctl-1.4.0-macos-arm64.pkg -target /
 ```
 
 Note that the file name carries the version without the leading `v`, unlike the release tag in the URL.
@@ -93,7 +116,7 @@ Each package is published with a `.sha256` checksum and a detached `.asc` GPG si
 
 ### Docker
 
-Image tags carry no leading `v` (for example `1.2.0` for release `v1.2.0`):
+Image tags carry no leading `v` (for example `1.4.0` for release `v1.4.0`):
 
 ```bash
 docker pull aerospike/absctl:<version>
@@ -116,7 +139,8 @@ docker run aerospike/absctl:<version> absctl snapshot-backup start \
 docker run aerospike/absctl:<version> absctl snapshot-restore start \
   -h <aerospike-address> \
   --namespace <namespace> \
-  --backup-id <backup-id> \
+  --backup-ids <backup-id> \
+  --policy <strict|fuzzy> \
   --s3-bucket-name <bucket>
 ```
 
@@ -250,6 +274,7 @@ absctl snapshot-restore start \
   -h 127.0.0.1:3000 \
   --namespace test \
   --backup-ids <backup-id> \
+  --policy strict \
   --s3-bucket-name my-backup-bucket \
   --s3-region us-east-1
 

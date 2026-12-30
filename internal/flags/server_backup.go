@@ -157,6 +157,20 @@ func (f *ServerBackupValidate) NewFlagSet() *pflag.FlagSet {
 	flagSet.StringVar(&f.Path, "path",
 		models.DefaultServerBackupPath,
 		descPathServerBackupWritten)
+	flagSet.BoolVar(&f.ParseSegments, "parse-segments",
+		models.DefaultServerBackupValidateParseSegments,
+		"Parse every checked segment record by record and count the records it holds.\n"+
+			"Without it, segments are checked against the size and checksum their manifest records,\n"+
+			"and records are counted from the manifests only. Parsing costs more CPU and memory.")
+	flagSet.StringVar(&f.IssuesFile, "issues-file",
+		models.DefaultServerBackupValidateIssuesFile,
+		"Regular file to write the issues found by validation to, one JSON object per line.\n"+
+			"The file is created only when an issue is found, and overwritten if it exists.\n"+
+			"A run that finds no issue leaves an existing file untouched, so check the\n"+
+			"report rather than whether the file exists.\n"+
+			"Default: <backup-id>-validation-<UTC timestamp>.jsonl in the current directory,\n"+
+			"or in the temporary directory when the current one cannot be written to;\n"+
+			"an existing file of that name is not overwritten, a random suffix is added instead.")
 
 	return flagSet
 }

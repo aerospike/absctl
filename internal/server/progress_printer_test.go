@@ -296,58 +296,6 @@ func TestProgressPrinterPrintSkipsRepeatedStatus(t *testing.T) {
 	assert.Empty(t, buf.String())
 }
 
-func TestJobDuration(t *testing.T) {
-	t.Parallel()
-
-	start := time.Date(2026, 9, 22, 10, 36, 53, 0, time.UTC)
-
-	tests := []struct {
-		name       string
-		startTime  time.Time
-		finishTime time.Time
-		want       time.Duration
-		wantOK     bool
-	}{
-		{
-			name:       "both ends reported",
-			startTime:  start,
-			finishTime: start.Add(90 * time.Second),
-			want:       90 * time.Second,
-			wantOK:     true,
-		},
-		{
-			// The server reports "-" for the finish time of a job that is still running.
-			name:      "running job has no finish time",
-			startTime: start,
-			wantOK:    false,
-		},
-		{
-			name:       "job that never started",
-			finishTime: start,
-			wantOK:     false,
-		},
-		{
-			// Merging per node statuses takes the earliest start and the latest finish,
-			// but a clock skew between nodes can still invert them.
-			name:       "finish time before start time",
-			startTime:  start,
-			finishTime: start.Add(-time.Second),
-			wantOK:     false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, ok := jobDuration(tt.startTime, tt.finishTime)
-
-			assert.Equal(t, tt.wantOK, ok)
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}
-
 // TestProgressPrinterDebugAttrs pins down that the full state is printed at the debug
 // level only, after the short label every level prints.
 func TestProgressPrinterDebugAttrs(t *testing.T) {

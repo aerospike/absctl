@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aerospike/absctl/internal/models"
@@ -56,10 +57,28 @@ const (
 	logOpenCmd = "'" + cmdRestore + restoreCmdOpen + cmdTestJob + cmdMore + "'"
 )
 
-// The state labels of a restore line, as the info level prints them.
+// The state labels of a restore line, as the info level prints them, and the results of
+// a restore report.
 const (
 	logStateRestoring = "state=" + stateRestoring
 	logStateComplete  = "state=" + stateComplete
+	logResultKey      = "result="
+	logResultFailed   = logResultKey + stateFailed
+	logResultAborted  = logResultKey + stateAborted
+)
+
+// logLevelWarn marks a line logged at the warning level, and logNamespaceKey a line that
+// names a namespace.
+const (
+	logLevelWarn    = "level=WARN"
+	logNamespaceKey = "namespace="
+)
+
+// testFailedRecords is how many records a restore failed to write in the tests, and
+// logFailedRecords how the warning about them says it.
+const (
+	testFailedRecords uint64 = 3
+	logFailedRecords         = "failed-records=3"
 )
 
 // TestServiceRestoreProgress covers the mode the progress command picks: a single report,
@@ -117,6 +136,23 @@ func TestServiceReportRestoreProgress(t *testing.T) {
 	coldRestoringHalf := restoreAnswer{status: restoringHalf}
 	logRemaining := "remaining="
 
+	// completeFailedRecords completed although some of its records were not written.
+	completeFailedRecords := testCompleteRestore(testFuzzyStatus(infomodels.RestoreStateComplete))
+	completeFailedRecords.Failed = testFailedRecords
+	fuzzyCompleteFailedRecords := restoreAnswer{status: completeFailedRecords}
+
+	// failedFailedRecords and abortedFailedRecords stopped with records not written,
+	// which their error already tells.
+	failedFailedRecords := testFailedRestore(testFuzzyStatus(infomodels.RestoreStateFailed))
+	failedFailedRecords.Failed = testFailedRecords
+	abortedFailedRecords := testFinishedRestore(testFuzzyStatus(infomodels.RestoreStateAborted))
+	abortedFailedRecords.Failed = testFailedRecords
+
+	// completeNoFinish completed on every node, but the merged status has no finish time:
+	// a node has not reported its own yet.
+	completeNoFinish := testFuzzyStatus(infomodels.RestoreStateComplete)
+	completeNoFinish.ProgressPct = 100
+
 	tests := []struct {
 		name        string
 		mode        progressMode
@@ -147,7 +183,7 @@ func TestServiceReportRestoreProgress(t *testing.T) {
 			mode:      followJob,
 			answers:   []restoreAnswer{fuzzyActive, fuzzyComplete},
 			wantCalls: 2,
-			wantLogs:  []string{msgRestoreProgress, "pct=100", msgRestoreComplete, logDuration},
+			wantLogs:  []string{msgRestoreProgress, "pct=100", logRestoreReport, logDuration},
 		},
 		{
 			name: "follows a cold restore to completion",
@@ -157,7 +193,9 @@ func TestServiceReportRestoreProgress(t *testing.T) {
 				{status: testCompleteRestore(testColdStatus(infomodels.RestoreStateComplete, infomodels.NamespaceStateNone))},
 			},
 			wantCalls: 2,
-			wantLogs:  []string{logStateRestoring, logStateComplete, "pct=100", msgRestoreComplete},
+			wantLogs:  []string{logStateRestoring, logStateComplete, "pct=100", logRestoreReport},
+			// A cold restore that completed opened the namespace on its own.
+			notWantLogs: []string{logOpenHint},
 		},
 		{
 			name: "keeps watching a cold restore that waits for a clear",
@@ -168,9 +206,10 @@ func TestServiceReportRestoreProgress(t *testing.T) {
 				coldComplete,
 			},
 			wantCalls: 3,
-			wantLogs:  []string{logClearHint, logClearWait, msgRestoreComplete},
-			// The watch itself goes on following the restore, so it is not advised.
-			notWantLogs: []string{logFollowRestore},
+			wantLogs:  []string{logClearHint, logClearWait, logRestoreReport},
+			// The watch itself goes on following the restore, so it is not advised, and
+			// the restore that completed needs no release.
+			notWantLogs: []string{logFollowRestore, logOpenHint},
 		},
 		{
 			// The restore cannot start until the user clears the storage, so the
@@ -185,7 +224,7 @@ func TestServiceReportRestoreProgress(t *testing.T) {
 				coldComplete,
 			},
 			wantCalls:   4,
-			wantLogs:    []string{logClearHint, logClearWait, logStateRestoring, msgRestoreComplete},
+			wantLogs:    []string{logClearHint, logClearWait, logStateRestoring, logRestoreReport},
 			notWantLogs: []string{logFollowRestore},
 		},
 		{
@@ -202,9 +241,9 @@ func TestServiceReportRestoreProgress(t *testing.T) {
 			mode:      reportOnce,
 			answers:   []restoreAnswer{fuzzyActive, fuzzyComplete},
 			wantCalls: 1,
-			wantLogs:  []string{msgRestoreProgress, "job-id=" + testJobID},
+			wantLogs:  []string{msgRestoreProgress, logJobID},
 			notWantLogs: []string{
-				msgRestoreComplete,
+				logRestoreReport,
 			},
 		},
 		{
@@ -226,7 +265,7 @@ func TestServiceReportRestoreProgress(t *testing.T) {
 			mode:      followStartedJob,
 			answers:   append(repeatRestoreNotFound(startedJobConfirmations-1), fuzzyComplete),
 			wantCalls: startedJobConfirmations,
-			wantLogs:  []string{msgRestoreComplete},
+			wantLogs:  []string{logRestoreReport},
 		},
 		{
 			name:      "gives up on a started job the cluster never reports",
@@ -266,7 +305,37 @@ func TestServiceReportRestoreProgress(t *testing.T) {
 			mode:      followJob,
 			answers:   []restoreAnswer{fuzzyActive, {err: asinfo.ErrNotFound}, fuzzyComplete},
 			wantCalls: 3,
-			wantLogs:  []string{msgRestoreComplete},
+			wantLogs:  []string{logRestoreReport},
+			// A status that reports no failed records is no reason for a warning.
+			notWantLogs: []string{msgFailedRecords},
+		},
+		{
+			// Without a finish time from the cluster, the duration of a job seen running
+			// is measured up to the lookup that read it complete, and marked approximate.
+			name:      "reports an approximate duration when the finish time is missing",
+			mode:      followJob,
+			answers:   []restoreAnswer{fuzzyActive, {status: completeNoFinish}},
+			wantCalls: 2,
+			wantLogs:  []string{logRestoreReport, logDurationKey},
+		},
+		{
+			// A job first read when it is already complete may have ended long before the
+			// watch began, so its duration is not estimated.
+			name:        "reports no duration for a job first seen complete without a finish time",
+			mode:        followJob,
+			answers:     []restoreAnswer{{status: completeNoFinish}},
+			wantCalls:   1,
+			wantLogs:    []string{logRestoreReport},
+			notWantLogs: []string{logDurationKey},
+		},
+		{
+			// A fuzzy restore that ignores record errors completes even when records
+			// were not written, which the report alone does not tell.
+			name:      "warns about a complete restore with records that failed to restore",
+			mode:      followJob,
+			answers:   []restoreAnswer{fuzzyCompleteFailedRecords},
+			wantCalls: 1,
+			wantLogs:  []string{logRestoreReport, msgFailedRecords, logFailedRecords},
 		},
 		{
 			name:        "reports a failed fuzzy restore without the open hint",
@@ -274,7 +343,28 @@ func TestServiceReportRestoreProgress(t *testing.T) {
 			answers:     []restoreAnswer{{status: testFailedRestore(testFuzzyStatus(infomodels.RestoreStateFailed))}},
 			wantErr:     errRestoreFailed,
 			wantCalls:   1,
+			wantLogs:    []string{logRestoreReport, logResultFailed},
 			notWantLogs: []string{logOpenHint},
+		},
+		{
+			// The warning about failed records is for a restore that completed all the
+			// same; a failed or aborted one says it failed in its error.
+			name:        "does not warn about failed records of a failed restore",
+			mode:        followJob,
+			answers:     []restoreAnswer{{status: failedFailedRecords}},
+			wantErr:     errRestoreFailed,
+			wantCalls:   1,
+			wantLogs:    []string{logRestoreReport},
+			notWantLogs: []string{msgFailedRecords},
+		},
+		{
+			name:        "does not warn about failed records of an aborted restore",
+			mode:        followJob,
+			answers:     []restoreAnswer{{status: abortedFailedRecords}},
+			wantErr:     errRestoreAborted,
+			wantCalls:   1,
+			wantLogs:    []string{logRestoreReport},
+			notWantLogs: []string{msgFailedRecords},
 		},
 		{
 			// A failed cold restore keeps the namespace closed until it is opened.
@@ -293,7 +383,7 @@ func TestServiceReportRestoreProgress(t *testing.T) {
 				testColdStatus(infomodels.RestoreStateAborted, infomodels.NamespaceStateRestoring))}},
 			wantErr:   errRestoreAborted,
 			wantCalls: 1,
-			wantLogs:  []string{logOpenCmd},
+			wantLogs:  []string{logRestoreReport, logResultAborted, logOpenCmd},
 		},
 		{
 			name:        "reports an aborted fuzzy restore",
@@ -319,7 +409,7 @@ func TestServiceReportRestoreProgress(t *testing.T) {
 			svc, buf := newTestService(t)
 			client := &fakeRestoreInfoClient{answers: tt.answers}
 
-			err := svc.reportRestoreProgress(t.Context(), client, testNamespace, testJobID, tt.mode)
+			err := svc.reportRestoreProgress(t.Context(), client, testNamespace, testJobID, nil, tt.mode)
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -350,7 +440,7 @@ func TestServiceReportRestoreProgressNamesTheFailure(t *testing.T) {
 		{status: testFailedRestore(testFuzzyStatus(infomodels.RestoreStateFailed))},
 	}}
 
-	err := svc.reportRestoreProgress(t.Context(), client, testNamespace, testJobID, followJob)
+	err := svc.reportRestoreProgress(t.Context(), client, testNamespace, testJobID, nil, followJob)
 
 	require.ErrorIs(t, err, errRestoreFailed)
 	require.ErrorContains(t, err, testErrorReason)
@@ -386,16 +476,16 @@ func TestServiceReportRestoreProgressWarnsOnceAboutClear(t *testing.T) {
 				{status: testCompleteRestore(testColdStatus(infomodels.RestoreStateComplete, infomodels.NamespaceStateNone))},
 			}}
 
-			require.NoError(t, svc.reportRestoreProgress(t.Context(), client, testNamespace, testJobID, tt.mode))
+			require.NoError(t, svc.reportRestoreProgress(t.Context(), client, testNamespace, testJobID, nil, tt.mode))
 
 			// The warning is the only line of the watch at the warning level, and it names
 			// the command to run with the job, in a message the user can copy it from.
-			require.Equal(t, 1, strings.Count(buf.String(), "level=WARN"))
+			require.Equal(t, 1, strings.Count(buf.String(), logLevelWarn))
 
 			var warning string
 
 			for line := range strings.Lines(buf.String()) {
-				if strings.Contains(line, "level=WARN") {
+				if strings.Contains(line, logLevelWarn) {
 					warning = line
 				}
 			}
@@ -403,7 +493,7 @@ func TestServiceReportRestoreProgressWarnsOnceAboutClear(t *testing.T) {
 			assert.Contains(t, warning, logClearCmd)
 			// The job is named in the command only, not repeated as attributes.
 			assert.NotContains(t, warning, "command=")
-			assert.NotContains(t, warning, "namespace=")
+			assert.NotContains(t, warning, logNamespaceKey)
 			assert.NotContains(t, warning, "job-id=")
 		})
 	}
@@ -556,7 +646,7 @@ func TestProgressPrinterPrintRestore(t *testing.T) {
 				RecsPerSec:    200,
 				StartTime:     now.Add(-time.Hour),
 			},
-			wantLogs: []string{msgRestoreProgress, "job-id=" + testJobID, "pct=50", "rec/s=200", "remaining=1h0m0s"},
+			wantLogs: []string{msgRestoreProgress, logJobID, "pct=50", "rec/s=200", "remaining=1h0m0s"},
 		},
 		{
 			name: "cold restore",
@@ -857,6 +947,168 @@ func TestServiceLogOpenHint(t *testing.T) {
 			svc.logOpenHint(testNamespace, tt.giveJobID)
 
 			assert.Contains(t, buf.String(), tt.want)
+		})
+	}
+}
+
+// TestServiceWarnFailedRecords pins down that a complete restore that reports records it
+// failed to write says so with a warning naming the job, and that a status that reports
+// none, or lost its counters, warns about nothing.
+func TestServiceWarnFailedRecords(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		giveFailed uint64
+		wantWarn   bool
+	}{
+		{name: "records failed to restore", giveFailed: testFailedRecords, wantWarn: true},
+		{name: "no record failed", giveFailed: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc, buf := newTestService(t)
+
+			status := testCompleteRestore(testFuzzyStatus(infomodels.RestoreStateComplete))
+			status.Failed = tt.giveFailed
+
+			svc.warnFailedRecords(testJobID, status)
+
+			if !tt.wantWarn {
+				assert.Empty(t, buf.String())
+
+				return
+			}
+
+			line := buf.String()
+			assert.Contains(t, line, logLevelWarn)
+			assert.Contains(t, line, msgFailedRecords)
+			assert.Contains(t, line, logJobID)
+			assert.Contains(t, line, logFailedRecords)
+		})
+	}
+}
+
+// TestServiceRestoreDurationEstimate pins down that the duration of a restore the cluster
+// reports complete without a finish time is measured up to when the lookup that read it
+// complete answered, and that a restore read complete after a gap has no duration: it
+// may have ended at any time in the gap. The clock is the fake one of a synctest bubble,
+// so the moment is exact.
+func TestServiceRestoreDurationEstimate(t *testing.T) {
+	t.Parallel()
+
+	// lookupDelay sets the start of a lookup apart from its answer.
+	const lookupDelay = 3 * time.Second
+
+	tests := []struct {
+		name string
+		// gap is how many lookups miss the job between the running and the complete one.
+		gap            int
+		wantNoDuration bool
+	}{
+		{name: "read complete right after running"},
+		{name: "read complete after a gap", gap: vanishedJobConfirmations - 1, wantNoDuration: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				complete := testFuzzyStatus(infomodels.RestoreStateComplete)
+				complete.ProgressPct = 100
+
+				answers := []restoreAnswer{{status: testFuzzyStatus(infomodels.RestoreStateActive)}}
+				for range tt.gap {
+					answers = append(answers, restoreAnswer{err: asinfo.ErrNotFound, delay: lookupDelay})
+				}
+
+				answers = append(answers, restoreAnswer{status: complete, delay: lookupDelay})
+
+				svc, buf := newTestService(t)
+				svc.vanishedPollInterval = lookupDelay
+				client := &fakeRestoreInfoClient{answers: answers}
+
+				require.NoError(t, svc.reportRestoreProgress(t.Context(), client, testNamespace, testJobID, nil, followJob))
+				require.Len(t, client.callTimes, len(answers))
+				require.Contains(t, buf.String(), logRestoreReport)
+
+				if tt.wantNoDuration {
+					assert.NotContains(t, buf.String(), logDurationKey)
+
+					return
+				}
+
+				finish := client.callTimes[len(answers)-1].Add(lookupDelay)
+				want := finish.Sub(answers[0].status.StartTime).Round(time.Second)
+
+				assert.Contains(t, buf.String(), logDurationKey+want.String())
+			})
+		})
+	}
+}
+
+// TestServiceRestoreReportNamesTheJob pins down that the restore report names the job the
+// watch follows, and its kind, even when the merged status leaves the job and the
+// namespace empty, as it does when every node reports a stub row.
+func TestServiceRestoreReportNamesTheJob(t *testing.T) {
+	t.Parallel()
+
+	// logReportLine marks the report line, the only one checked: the progress lines name
+	// the job too.
+	logReportLine := `msg="` + logRestoreReport + `"`
+
+	tests := []struct {
+		name     string
+		give     *infomodels.ResponseRestoreState
+		wantKind infomodels.RestoreKind
+		wantErr  error
+	}{
+		{
+			name:     "complete cold restore",
+			give:     testCompleteRestore(testColdStatus(infomodels.RestoreStateComplete, infomodels.NamespaceStateNone)),
+			wantKind: infomodels.RestoreKindCold,
+		},
+		{
+			name:     "failed fuzzy restore",
+			give:     testFailedRestore(testFuzzyStatus(infomodels.RestoreStateFailed)),
+			wantKind: infomodels.RestoreKindFuzzy,
+			wantErr:  errRestoreFailed,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// The stub row shape: the status names neither the job nor its namespace.
+			tt.give.JobID, tt.give.Namespace = "", ""
+
+			svc, buf := newTestService(t)
+			client := &fakeRestoreInfoClient{answers: []restoreAnswer{{status: tt.give}}}
+
+			err := svc.reportRestoreProgress(t.Context(), client, testNamespace, testJobID, nil, followJob)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			var reportLine string
+
+			for line := range strings.Lines(buf.String()) {
+				if strings.Contains(line, logReportLine) {
+					reportLine = line
+				}
+			}
+
+			require.NotEmpty(t, reportLine, "the restore must end with its report")
+			assert.Contains(t, reportLine, logJobID)
+			assert.Contains(t, reportLine, logNamespaceKey+testNamespace)
+			assert.Contains(t, reportLine, "restore-kind="+string(tt.wantKind))
 		})
 	}
 }

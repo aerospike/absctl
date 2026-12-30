@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"log/slog"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aerospike/backup-go/pkg/asinfo"
@@ -35,10 +36,12 @@ const (
 	testWatchBroken  = "broken"
 )
 
-// watchAnswer is a single canned answer of the lookup the watch tests run.
+// watchAnswer is a single canned answer of the lookup the watch tests run. delay is how
+// long the lookup takes, such as the retries of the info client.
 type watchAnswer struct {
 	status string
 	err    error
+	delay  time.Duration
 }
 
 // repeatWatchNotFound builds n answers that report the job as missing.
@@ -56,16 +59,20 @@ func repeatWatchNotFound(n int) []watchAnswer {
 type watchRecorder struct {
 	answers []watchAnswer
 	calls   int
+	// callTimes are when the lookups started.
+	callTimes []time.Time
 
-	missingErr    error
-	missingCalled bool
-	missingSeen   bool
-	missingLast   string
+	missingErr         error
+	missingCalled      bool
+	missingSeen        bool
+	missingLast        string
+	missingMissedSince time.Time
 }
 
 func (r *watchRecorder) lookup(context.Context) (string, error) {
 	call := r.calls
 	r.calls++
+	r.callTimes = append(r.callTimes, time.Now())
 
 	if call >= len(r.answers) {
 		// The info client wraps the missing job, so the watch must not rely on the
@@ -73,13 +80,16 @@ func (r *watchRecorder) lookup(context.Context) (string, error) {
 		return "", fmt.Errorf("failed to get status: %w", asinfo.ErrNotFound)
 	}
 
+	time.Sleep(r.answers[call].delay)
+
 	return r.answers[call].status, r.answers[call].err
 }
 
-func (r *watchRecorder) missing(_ context.Context, last string, seen bool) error {
+func (r *watchRecorder) missing(_ context.Context, last string, seen bool, missedSince time.Time) error {
 	r.missingCalled = true
 	r.missingSeen = seen
 	r.missingLast = last
+	r.missingMissedSince = missedSince
 
 	return r.missingErr
 }
@@ -265,6 +275,91 @@ func TestJobWatchRun(t *testing.T) {
 	}
 }
 
+// TestJobWatchMissedSince pins down the moment the watch hands to missing: the start of
+// the first lookup of the misses that end the watch, before the time the lookup takes,
+// and not of a run of misses the job came back from. The clock is the fake one of a
+// synctest bubble, so the moments are exact.
+func TestJobWatchMissedSince(t *testing.T) {
+	t.Parallel()
+
+	// lookupDelay stands for the retries of the info client before it reports a miss.
+	const lookupDelay = 3 * time.Second
+
+	running := watchAnswer{status: testWatchRunning}
+	miss := watchAnswer{err: asinfo.ErrNotFound, delay: lookupDelay}
+
+	tests := []struct {
+		name    string
+		answers []watchAnswer
+		// wantSinceCall is the lookup whose start missing is given.
+		wantSinceCall int
+	}{
+		{
+			name:          "job that left the status",
+			answers:       []watchAnswer{running, miss, miss, miss, miss, miss},
+			wantSinceCall: 1,
+		},
+		{
+			name:          "job that left the status after a transient gap",
+			answers:       []watchAnswer{running, miss, running, miss, miss, miss, miss, miss},
+			wantSinceCall: 3,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				r := &watchRecorder{answers: tt.answers}
+
+				require.NoError(t, newTestWatch(r, 1).run(t.Context()))
+				require.True(t, r.missingCalled)
+				require.Len(t, r.callTimes, len(tt.answers))
+
+				assert.Equal(t, r.callTimes[tt.wantSinceCall], r.missingMissedSince)
+			})
+		})
+	}
+}
+
+// TestJobWatchGapSince pins down what the watch tells handle about a gap: the start of
+// the first lookup of the misses right before the status handle is given, and zero for a
+// status read with no miss before it. The clock is the fake one of a synctest bubble, so
+// the moments are exact.
+func TestJobWatchGapSince(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const lookupDelay = 3 * time.Second
+
+		running := watchAnswer{status: testWatchRunning}
+		miss := watchAnswer{err: asinfo.ErrNotFound, delay: lookupDelay}
+
+		r := &watchRecorder{answers: []watchAnswer{
+			running, miss, miss, running, running, {status: testWatchDone},
+		}}
+		w := newTestWatch(r, 1)
+
+		// gaps are what handle was told, one per status it was given.
+		var gaps []time.Time
+
+		handle := w.handle
+		w.handle = func(ctx context.Context, status string) (bool, time.Duration, error) {
+			gaps = append(gaps, w.gapSince)
+
+			return handle(ctx, status)
+		}
+
+		require.NoError(t, w.run(t.Context()))
+		require.Len(t, r.callTimes, len(r.answers))
+
+		// The statuses read at lookups 0, 3, 4 and 5; only the one at 3 came after a gap,
+		// which began with the lookup at 1.
+		assert.Equal(t, []time.Time{{}, r.callTimes[1], {}, {}}, gaps)
+	})
+}
+
 // TestJobWatchRunIncomplete makes sure a watch built without one of the functions it
 // cannot run without is refused before it reads anything, instead of panicking on the
 // first status or the first miss.
@@ -305,6 +400,9 @@ func TestJobWatchRunCanceled(t *testing.T) {
 	tests := []struct {
 		name    string
 		answers []watchAnswer
+		// unseen is the number of lookups the job is given to turn up, zero for
+		// startedJobConfirmations.
+		unseen int
 	}{
 		{
 			name: "while the job is missing",
@@ -313,14 +411,25 @@ func TestJobWatchRunCanceled(t *testing.T) {
 			name:    "while waiting for the next poll",
 			answers: []watchAnswer{{status: testWatchRunning}},
 		},
+		{
+			// A lookup cut short by the stop does not find the job missing: counted, this
+			// miss would be the last one and end the watch as a missing job.
+			name:   "on the miss that would end the watch",
+			unseen: 1,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			unseen := tt.unseen
+			if unseen == 0 {
+				unseen = startedJobConfirmations
+			}
+
 			r := &watchRecorder{answers: tt.answers}
-			w := newTestWatch(r, startedJobConfirmations)
+			w := newTestWatch(r, unseen)
 			// Intervals longer than the test would tolerate: only the cancellation can
 			// end this wait.
 			w.gapInterval = time.Minute

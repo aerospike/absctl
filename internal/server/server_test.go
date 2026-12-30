@@ -42,10 +42,21 @@ const (
 	logBackupEntry = "backup entry"
 	logOpenHint    = "released with"
 
+	// logBackupReport and logRestoreReport are the messages the reports of a finished
+	// job are logged under.
+	logBackupReport  = "backup report"
+	logRestoreReport = "restore report"
+
+	// logJobID and logJobBackupID name the job testJobID on a restore and on a backup
+	// line.
+	logJobID       = "job-id=" + testJobID
+	logJobBackupID = "backup-id=" + testJobID
+
 	// testBackupDuration is how long a finished job ran in the tests, and logDuration is
-	// how the completion line reports it.
+	// how the report says it. logDurationKey is any duration of a report.
 	testBackupDuration = time.Minute
 	logDuration        = "duration=1m0s"
+	logDurationKey     = "duration="
 
 	// testErrorReason stands for the reason the cluster gives for a terminal state.
 	testErrorReason = "storage unreachable"
@@ -62,10 +73,15 @@ const (
 	testRequestProfile         = "default"
 	testRequestEndpoint        = "http://127.0.0.1:9000"
 	testRequestSetList         = "set1,set2"
+	testRequestSetListPadded   = " set1 , set2 "
 	testRequestFilterExp       = "kwGTUQKkYmluMQE="
 	// Backup ids have the job id form, the only one a manifest is looked up by.
 	testRequestBackupID  = "261025T120000-ab12"
 	testRequestBackupID2 = "261025T130000-cd34"
+	testRequestBackupID3 = "261025T140000-ef56"
+	// testForeignBackupID is a backup no command asks for, named by a manifest that was
+	// copied or edited.
+	testForeignBackupID = "260101T000000-zzzz"
 	// testRequestBackupIDs is the list form a multi-backup restore is given.
 	testRequestBackupIDs = testRequestBackupID + "," + testRequestBackupID2
 	testMetadataKey      = testBackupPath + "/" + testRequestBackupID
@@ -75,10 +91,12 @@ const (
 // errBoom stands for any failure that is not a missing job or a missing manifest.
 var errBoom = errors.New("boom")
 
-// statusAnswer is a single canned answer of fakeInfoClient.
+// statusAnswer is a single canned answer of fakeInfoClient. delay is how long the answer
+// takes, such as the retries the info client makes before it reports a job as missing.
 type statusAnswer struct {
 	status *infomodels.ResponseBackupState
 	err    error
+	delay  time.Duration
 }
 
 // fakeInfoClient replays canned answers to the status lookups, one per call, and keeps
@@ -96,6 +114,8 @@ type fakeInfoClient struct {
 	answers    []statusAnswer
 	repeatLast bool
 	calls      int
+	// callTimes are when the status lookups were made.
+	callTimes []time.Time
 
 	abortErr   error
 	abortJobID string
@@ -135,6 +155,7 @@ func (f *fakeInfoClient) GetBackupStatus(
 ) (*infomodels.ResponseBackupState, error) {
 	call := f.calls
 	f.calls++
+	f.callTimes = append(f.callTimes, time.Now())
 
 	if call >= len(f.answers) {
 		if !f.repeatLast || len(f.answers) == 0 {
@@ -143,6 +164,8 @@ func (f *fakeInfoClient) GetBackupStatus(
 
 		call = len(f.answers) - 1
 	}
+
+	time.Sleep(f.answers[call].delay)
 
 	return f.answers[call].status, f.answers[call].err
 }
@@ -158,6 +181,8 @@ func (f *fakeInfoClient) AbortBackup(_ context.Context, jobID string) error {
 type restoreAnswer struct {
 	status *infomodels.ResponseRestoreState
 	err    error
+	// delay is how long the answer takes, see statusAnswer.
+	delay time.Duration
 }
 
 // fakeRestoreInfoClient is the restore counterpart of fakeInfoClient: it replays canned
@@ -170,6 +195,8 @@ type fakeRestoreInfoClient struct {
 	answers    []restoreAnswer
 	repeatLast bool
 	calls      int
+	// callTimes are when the status lookups were made.
+	callTimes []time.Time
 
 	abortErr       error
 	abortNamespace string
@@ -233,6 +260,7 @@ func (f *fakeRestoreInfoClient) GetRestoreStatus(
 
 	call := f.calls
 	f.calls++
+	f.callTimes = append(f.callTimes, time.Now())
 
 	if call >= len(f.answers) {
 		if !f.repeatLast || len(f.answers) == 0 {
@@ -241,6 +269,8 @@ func (f *fakeRestoreInfoClient) GetRestoreStatus(
 
 		call = len(f.answers) - 1
 	}
+
+	time.Sleep(f.answers[call].delay)
 
 	return f.answers[call].status, f.answers[call].err
 }
@@ -342,6 +372,152 @@ func TestNewService(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NotNil(t, svc)
+		})
+	}
+}
+
+// TestServiceMethodsRequireTheirSection pins down that every command of the service
+// refuses to run, instead of panicking, when the configuration the service was built
+// with lacks the section of that command.
+func TestServiceMethodsRequireTheirSection(t *testing.T) {
+	t.Parallel()
+
+	// fullBackupCfg and fullRestoreCfg return configurations with every command section
+	// set, from which a case removes the section of the command it runs.
+	fullBackupCfg := func() *config.ServerBackupServiceConfig {
+		return &config.ServerBackupServiceConfig{
+			Start:      &models.ServerBackup{},
+			List:       &models.ServerBackupList{},
+			Validation: &models.ServerBackupValidate{},
+			Progress:   &models.ServerBackupProgress{},
+			Abort:      &models.ServerBackupAbort{},
+		}
+	}
+	fullRestoreCfg := func() *config.ServerRestoreServiceConfig {
+		return &config.ServerRestoreServiceConfig{
+			Start:        &models.ServerRestore{},
+			Progress:     &models.ServerRestoreProgress{},
+			Abort:        &models.ServerRestoreAbort{},
+			Open:         &models.ServerRestoreOpen{},
+			ClearStorage: &models.ServerRestoreClearStorage{},
+		}
+	}
+
+	// Each method removes its own section from a configuration of its kind: exactly one
+	// of unsetBackup and unsetRestore is set.
+	methods := []struct {
+		name         string
+		call         func(s *Service, ctx context.Context) error
+		unsetBackup  func(c *config.ServerBackupServiceConfig)
+		unsetRestore func(c *config.ServerRestoreServiceConfig)
+	}{
+		{
+			name:        "StartBackup",
+			call:        (*Service).StartBackup,
+			unsetBackup: func(c *config.ServerBackupServiceConfig) { c.Start = nil },
+		},
+		{
+			name:        "ListBackups",
+			call:        (*Service).ListBackups,
+			unsetBackup: func(c *config.ServerBackupServiceConfig) { c.List = nil },
+		},
+		{
+			name:        "BackupValidate",
+			call:        (*Service).BackupValidate,
+			unsetBackup: func(c *config.ServerBackupServiceConfig) { c.Validation = nil },
+		},
+		{
+			name:        "BackupProgress",
+			call:        (*Service).BackupProgress,
+			unsetBackup: func(c *config.ServerBackupServiceConfig) { c.Progress = nil },
+		},
+		{
+			name:        "AbortBackup",
+			call:        (*Service).AbortBackup,
+			unsetBackup: func(c *config.ServerBackupServiceConfig) { c.Abort = nil },
+		},
+		{
+			name:         "StartRestore",
+			call:         (*Service).StartRestore,
+			unsetRestore: func(c *config.ServerRestoreServiceConfig) { c.Start = nil },
+		},
+		{
+			name:         "RestoreProgress",
+			call:         (*Service).RestoreProgress,
+			unsetRestore: func(c *config.ServerRestoreServiceConfig) { c.Progress = nil },
+		},
+		{
+			name:         "AbortRestore",
+			call:         (*Service).AbortRestore,
+			unsetRestore: func(c *config.ServerRestoreServiceConfig) { c.Abort = nil },
+		},
+		{
+			name:         "OpenRestore",
+			call:         (*Service).OpenRestore,
+			unsetRestore: func(c *config.ServerRestoreServiceConfig) { c.Open = nil },
+		},
+		{
+			name:         "ClearRestoreStorage",
+			call:         (*Service).ClearRestoreStorage,
+			unsetRestore: func(c *config.ServerRestoreServiceConfig) { c.ClearStorage = nil },
+		},
+	}
+
+	requireCommandConfigErr := func(
+		t *testing.T,
+		call func(s *Service, ctx context.Context) error,
+		backupCfg *config.ServerBackupServiceConfig,
+		restoreCfg *config.ServerRestoreServiceConfig,
+	) {
+		t.Helper()
+
+		s, err := NewService(backupCfg, restoreCfg, slog.New(slog.DiscardHandler))
+		require.NoError(t, err)
+
+		var callErr error
+
+		require.NotPanics(t, func() { callErr = call(s, t.Context()) })
+		require.ErrorIs(t, callErr, errCommandConfig)
+	}
+
+	// Each command is run on services of both kinds built with no command section, so
+	// the commands of the other kind meet a nil configuration too.
+	emptyServices := []struct {
+		name       string
+		backupCfg  *config.ServerBackupServiceConfig
+		restoreCfg *config.ServerRestoreServiceConfig
+	}{
+		{name: "empty backup service", backupCfg: &config.ServerBackupServiceConfig{}},
+		{name: "empty restore service", restoreCfg: &config.ServerRestoreServiceConfig{}},
+	}
+
+	for _, svc := range emptyServices {
+		for _, m := range methods {
+			t.Run(svc.name+"/"+m.name, func(t *testing.T) {
+				t.Parallel()
+
+				requireCommandConfigErr(t, m.call, svc.backupCfg, svc.restoreCfg)
+			})
+		}
+	}
+
+	// Each command is also run on a service of its own kind that lacks its section only,
+	// so that a command which checks a section other than its own is found.
+	for _, m := range methods {
+		t.Run("service lacking only its section/"+m.name, func(t *testing.T) {
+			t.Parallel()
+
+			if m.unsetBackup != nil {
+				cfg := fullBackupCfg()
+				m.unsetBackup(cfg)
+				requireCommandConfigErr(t, m.call, cfg, nil)
+
+				return
+			}
+
+			cfg := fullRestoreCfg()
+			m.unsetRestore(cfg)
+			requireCommandConfigErr(t, m.call, nil, cfg)
 		})
 	}
 }
@@ -488,15 +664,22 @@ func newTestService(t *testing.T) (*Service, *bytes.Buffer) {
 			AwsS3: &models.AwsS3{BucketName: testBucket},
 		},
 		restoreCfg: &config.ServerRestoreServiceConfig{
+			App:          &models.App{LogJSON: true},
 			Abort:        &models.ServerRestoreAbort{Namespace: testNamespace, JobID: testJobID},
 			Open:         &models.ServerRestoreOpen{Namespace: testNamespace, JobID: testJobID},
 			ClearStorage: &models.ServerRestoreClearStorage{Namespace: testNamespace, JobID: testJobID},
 		},
 		logger:               slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelInfo})),
-		metadataRetryPolicy:  backupmodels.NewRetryPolicy(time.Millisecond, 1.0, 3),
+		metadataRetryPolicy:  backupmodels.NewRetryPolicy(time.Millisecond, 1.0, 2, nil),
 		vanishedPollInterval: time.Millisecond,
 		statePollInterval:    time.Millisecond,
 	}, buf
+}
+
+// manifestMismatchMsg is the message of errManifestMismatch for the backup id whose
+// manifest names the backup named.
+func manifestMismatchMsg(id, named string) string {
+	return fmt.Sprintf("backup %s, manifest names backup %q", id, named)
 }
 
 // repeatNotFound builds n answers that report the job as missing.

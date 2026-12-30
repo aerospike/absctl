@@ -28,7 +28,13 @@ import (
 // StartBackup initiates a backup process using the service's configured backup settings,
 // then follows the job it started until the backup reaches a terminal state. With Async
 // set it returns as soon as the cluster accepts the job.
+//
+// It requires the Start section of the backup configuration.
 func (s *Service) StartBackup(ctx context.Context) error {
+	if s.backupCfg == nil || s.backupCfg.Start == nil {
+		return fmt.Errorf("failed to start backup: %w", errCommandConfig)
+	}
+
 	client, err := s.newInfoClient(ctx)
 	if err != nil {
 		return err
@@ -132,12 +138,12 @@ func (s *Service) backupRequest() (*infomodels.RequestBackup, error) {
 		Region:         s.backupCfg.AwsS3.Region,
 		Profile:        s.backupCfg.AwsS3.Profile,
 		Endpoint:       s.backupCfg.AwsS3.Endpoint,
-		SetList:        start.SetList,
+		SetList:        models.JoinList(start.SetList),
 		FilterExp:      start.FilterExp,
 		NoIndexes:      new(start.NoIndexes),
 		NoUDFs:         new(start.NoUDFs),
 		NoConfig:       new(start.NoConfig),
-		BinList:        start.BinList,
+		BinList:        models.JoinList(start.BinList),
 		ModifiedAfter:  ma,
 		ModifiedBefore: mb,
 		Policy:         start.BackupPolicy(),

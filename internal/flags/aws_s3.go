@@ -60,9 +60,12 @@ type AwsS3 struct {
 }
 
 func NewAwsS3(operation Operation) *AwsS3 {
-	return &AwsS3{
+	f := &AwsS3{
 		operation: operation,
 	}
+	f.StorageCommon = newStorageCommon(operation)
+
+	return f
 }
 
 func (f *AwsS3) NewFlagSet() *pflag.FlagSet {

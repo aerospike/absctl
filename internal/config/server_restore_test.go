@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/aerospike/absctl/internal/models"
+	infomodels "github.com/aerospike/backup-go/pkg/asinfo/models"
 	"github.com/aerospike/tools-common-go/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -33,6 +34,7 @@ func validServerRestoreServiceConfig() *ServerRestoreServiceConfig {
 		Start: &models.ServerRestore{
 			Namespace:       testServerNamespace,
 			BackupIDs:       testServerJobID,
+			Policy:          string(infomodels.RestorePolicyStrict),
 			ParallelWriters: models.DefaultServerRestoreParallelWriters,
 
 			ParallelDownloadThreads: models.DefaultServerRestoreParallelDownloadThreads,

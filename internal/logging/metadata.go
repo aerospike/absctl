@@ -15,6 +15,7 @@
 package logging
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -22,6 +23,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode"
 
 	"github.com/aerospike/backup-go/pkg/server/lister/models"
 )
@@ -39,10 +41,6 @@ const (
 	emptyCell = "-"
 )
 
-// cellReplacer flattens the characters that would end a table cell or row early. Free
-// text such as a fallback reason is written by the server and may hold any of them.
-var cellReplacer = strings.NewReplacer("\t", " ", "\n", " ", "\r", " ")
-
 // PrintMetadata displays backup metadata either as a formatted table
 // (to stdout) or as structured log records.
 func PrintMetadata(data []*models.Metadata, toLog bool, logger *slog.Logger) error {
@@ -58,9 +56,16 @@ func PrintMetadata(data []*models.Metadata, toLog bool, logger *slog.Logger) err
 }
 
 func printMetadataToLog(md *models.Metadata, logger *slog.Logger) {
-	// Every entry carries the same keys, so a log reader does not have to know which
-	// backup kind omits which field.
-	attrs := []any{
+	// Logger.Info logs with the background context as well.
+	logger.LogAttrs(context.Background(), slog.LevelInfo, "backup entry", metadataAttrs(md)...)
+}
+
+// metadataAttrs returns the attributes a manifest is logged with, wherever it is logged.
+// Every manifest carries the same keys, so a log reader does not have to know which
+// backup kind omits which field. Every attribute is a string: the restore report nests
+// the manifests of a chain as objects of strings, see logServerRestoreReport.
+func metadataAttrs(md *models.Metadata) []slog.Attr {
+	return []slog.Attr{
 		slog.String("backup-id", md.BackupID),
 		slog.String("namespace", md.Namespace),
 		slog.String("sets", md.Sets),
@@ -73,8 +78,6 @@ func printMetadataToLog(md *models.Metadata, logger *slog.Logger) {
 		slog.String("modified-before", md.ModifiedBefore),
 		slog.String("fallback-reason", md.FallbackReason),
 	}
-
-	logger.Info("backup entry", attrs...)
 }
 
 func printMetadataToTable(out io.Writer, data []*models.Metadata) error {
@@ -93,8 +96,8 @@ func printMetadataSummary(out io.Writer, data []*models.Metadata) error {
 		md := data[i]
 
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			md.BackupID,
-			md.Namespace,
+			cell(md.BackupID),
+			cell(md.Namespace),
 			cell(md.Sets),
 			cell(string(md.Status)),
 			cell(string(md.BackupType)),
@@ -126,11 +129,33 @@ func checkpointTime(ms int64) string {
 }
 
 // cell keeps an absent field visible in the table, where an empty cell would read as
-// a misaligned column, and keeps a present one on a single line of its own column.
+// a misaligned column, and keeps a present one on a single line of its own column. A
+// field left blank once it is made printable counts as absent, see printable.
 func cell(v string) string {
-	if v == "" {
+	v = printable(v)
+	if strings.TrimSpace(v) == "" {
 		return emptyCell
 	}
 
-	return cellReplacer.Replace(v)
+	return v
+}
+
+// printable makes a field read from object storage safe to print. Anyone who can write
+// to the bucket can change it, so a character that is not printable is dropped: an escape
+// sequence must not reach the terminal. Tabs, line breaks and the other spaces that are
+// not printable become spaces, so that the words they separate stay apart.
+func printable(v string) string {
+	return strings.Map(printableRune, v)
+}
+
+// printableRune maps a rune of a field, see printable: -1 drops it.
+func printableRune(r rune) rune {
+	switch {
+	case unicode.IsSpace(r) && !unicode.IsGraphic(r):
+		return ' '
+	case !unicode.IsGraphic(r):
+		return -1
+	default:
+		return r
+	}
 }

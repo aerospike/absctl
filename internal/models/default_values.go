@@ -178,6 +178,9 @@ const (
 	DefaultServerBackupValidateSampleSize = 10000
 	DefaultServerBackupProgressWatch      = false
 	DefaultServerBackupRecordsPerSecond   = 0
+
+	DefaultServerBackupValidateParseSegments = false
+	DefaultServerBackupValidateIssuesFile    = ""
 	// Zero leaves the thread counts to the server default.
 	DefaultServerBackupParallelReaders       = 0
 	DefaultServerBackupParallelUploadThreads = 0
@@ -216,7 +219,8 @@ const (
 	DefaultRestoreApplyMetadataLast = false
 
 	// Server-specific restore. The values match the defaults of the server, except
-	// the thread counts: zero leaves them to the server default.
+	// the thread counts, where zero leaves them to the server default, and the policy,
+	// which has no default: it is required.
 
 	DefaultServerRestoreJobID                   = ""
 	DefaultServerRestorePolicy                  = ""

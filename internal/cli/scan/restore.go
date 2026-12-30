@@ -64,11 +64,11 @@ func (r *restoreRunner) FlagSets() []*pflag.FlagSet {
 }
 
 func (r *restoreRunner) PostRegistration(cmd *cobra.Command) {
-	if err := cmd.Flags().MarkDeprecated("nice", "use --bandwidth instead"); err != nil {
+	if err := cmd.Flags().MarkDeprecated(flags.FlagNice, "use --bandwidth instead"); err != nil {
 		log.Fatal(err)
 	}
 
-	cmd.Flags().Lookup("nice").Hidden = false
+	cmd.Flags().Lookup(flags.FlagNice).Hidden = false
 }
 
 func (r *restoreRunner) SetHelpUsage(cmd *cobra.Command, shared *subcmd.SharedFlagSets) {
@@ -142,6 +142,8 @@ func (r *restoreRunner) RunService(ctx context.Context, cfg subcmd.ServiceConfig
 		return fmt.Errorf("%s initialization failed: %w", logMsg, err)
 	}
 
+	defer svc.Close()
+
 	if err = svc.Run(ctx); err != nil {
 		return fmt.Errorf("%s failed: %w", logMsg, err)
 	}
@@ -190,19 +192,23 @@ func newRestoreHelpFunction(
 		encryptionFlagSet.PrintDefaults()
 
 		// Print section: Secret Agent Flags
-		fmt.Println(flags.SectionTextSecretAgentRestore)
+		fmt.Println(flags.SecretAgentSection{
+			Command: UseRestore,
+			Listed:  []*pflag.FlagSet{aerospikeFlagSet, encryptionFlagSet},
+			Storage: []*pflag.FlagSet{awsFlagSet, gcpFlagSet, azureFlagSet},
+		}.Text())
 		secretAgentFlagSet.PrintDefaults()
 
 		// Print section: AWS Flags
-		fmt.Println(flags.SectionTextAWS)
+		fmt.Println(flags.WithSecretFlags(flags.SectionTextAWS, awsFlagSet))
 		awsFlagSet.PrintDefaults()
 
 		// Print section: GCP Flags
-		fmt.Println(flags.SectionTextGCP)
+		fmt.Println(flags.WithSecretFlags(flags.SectionTextGCP, gcpFlagSet))
 		gcpFlagSet.PrintDefaults()
 
 		// Print section: Azure Flags
-		fmt.Println(flags.SectionTextAzure)
+		fmt.Println(flags.WithSecretFlags(flags.SectionTextAzure, azureFlagSet))
 		azureFlagSet.PrintDefaults()
 	}
 }

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Already released version whose container image is rebuilt (e.g. v1.3.0). Run this workflow from the release/hotfix branch cut from that tag, not from dev.
+        description: Already released version whose container image is rebuilt (e.g. vX.Y.Z). Run this workflow from the release/hotfix branch cut from that tag, not from dev.
         required: true
         type: string
 
@@ -134,8 +134,8 @@ jobs:
       image-name: absctl
       app-name: Aerospike Backup CLI
       app-version: ${{ needs.prepare.outputs.package_version }}
-      # Version tag only, without the leading `v` (as pre-release.yml does, so the tag is `1.3.0`,
-      # not `v1.3.0`): the major and `latest` moving tags are never emitted from a rebuild.
+      # Version tag only, without the leading `v` (as pre-release.yml does, so the tag is `X.Y.Z`,
+      # not `vX.Y.Z`): the major and `latest` moving tags are never emitted from a rebuild.
       versions-override: ${{ needs.prepare.outputs.docker_version }}
       context: .
       file: Dockerfile

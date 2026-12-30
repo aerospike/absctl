@@ -21,7 +21,7 @@ import (
 	"testing"
 
 	"github.com/aerospike/absctl/internal/config/dto"
-	"github.com/aerospike/absctl/internal/models"
+	"github.com/aerospike/absctl/internal/secrets"
 	infomodels "github.com/aerospike/backup-go/pkg/asinfo/models"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -103,6 +103,8 @@ validate:
   backup-id: 261025T120000-ab12
   path: backups/daily
   sample-size: 500
+  parse-segments: true
+  issues-file: issues.jsonl
 progress:
   backup-id: 261025T120000-ab12
   path: backups/daily
@@ -318,6 +320,162 @@ func TestDecodeRestoreServiceConfig(t *testing.T) {
 			require.NotNil(t, config)
 		})
 	}
+}
+
+// nullDocDecoder pairs a config decoder with the config it must produce for a
+// null YAML document: the result of mapping the command's default DTO.
+type nullDocDecoder struct {
+	name     string
+	decode   func(ctx context.Context, filename string) (any, error)
+	defaults func() (any, error)
+	// schema returns the default DTO of the YAML schema the decoder reads.
+	schema func() any
+}
+
+func nullDocDecoders() []nullDocDecoder {
+	decoders := []nullDocDecoder{
+		{
+			name: sectionBackup,
+			decode: func(ctx context.Context, filename string) (any, error) {
+				return DecodeBackupServiceConfig(ctx, filename)
+			},
+			defaults: func() (any, error) {
+				return dtoToBackupServiceConfig(dto.DefaultBackup())
+			},
+			schema: func() any { return dto.DefaultBackup() },
+		},
+		{
+			name: sectionRestore,
+			decode: func(ctx context.Context, filename string) (any, error) {
+				return DecodeRestoreServiceConfig(ctx, filename)
+			},
+			defaults: func() (any, error) {
+				return dtoToRestoreServiceConfig(dto.DefaultRestore())
+			},
+			schema: func() any { return dto.DefaultRestore() },
+		},
+	}
+
+	backupCommands := []struct {
+		name    string
+		command ServerBackupCommand
+	}{
+		{name: "start", command: ServerBackupCommandStart},
+		{name: "list", command: ServerBackupCommandList},
+		{name: "validate", command: ServerBackupCommandValidate},
+		{name: "progress", command: ServerBackupCommandProgress},
+		{name: "abort", command: ServerBackupCommandAbort},
+	}
+
+	for _, c := range backupCommands {
+		decoders = append(decoders, nullDocDecoder{
+			name: "snapshot-backup " + c.name,
+			decode: func(ctx context.Context, filename string) (any, error) {
+				return DecodeServerBackupServiceConfig(ctx, filename, c.command)
+			},
+			defaults: func() (any, error) {
+				return dtoToServerBackupServiceConfig(dto.DefaultServerBackup(), c.command)
+			},
+			schema: func() any { return dto.DefaultServerBackup() },
+		})
+	}
+
+	restoreCommands := []struct {
+		name    string
+		command ServerRestoreCommand
+	}{
+		{name: "start", command: ServerRestoreCommandStart},
+		{name: "progress", command: ServerRestoreCommandProgress},
+		{name: "abort", command: ServerRestoreCommandAbort},
+		{name: "open", command: ServerRestoreCommandOpen},
+		{name: "clear-storage", command: ServerRestoreCommandClearStorage},
+	}
+
+	for _, c := range restoreCommands {
+		decoders = append(decoders, nullDocDecoder{
+			name: "snapshot-restore " + c.name,
+			decode: func(ctx context.Context, filename string) (any, error) {
+				return DecodeServerRestoreServiceConfig(ctx, filename, c.command)
+			},
+			defaults: func() (any, error) {
+				return dtoToServerRestoreServiceConfig(dto.DefaultServerRestore(), c.command)
+			},
+			schema: func() any { return dto.DefaultServerRestore() },
+		})
+	}
+
+	return decoders
+}
+
+// nullDocuments are YAML documents that decode to null, e.g. a templated
+// config file rendered from an empty value.
+var nullDocuments = []struct {
+	name    string
+	content string
+}{
+	{name: "tilde", content: tildeDocument},
+	{name: "null keyword", content: "null\n"},
+	{name: "document marker with tilde", content: "---\n~\n"},
+	{name: "document marker only", content: "---\n"},
+	{name: "comment then tilde", content: "# rendered\n~\n"},
+}
+
+const (
+	nullDocFilename = "null_doc.yaml"
+	tildeDocument   = "~\n"
+)
+
+// TestDecodeServiceConfig_NullDocument checks that every config decoder treats
+// a null YAML document as an empty config and returns the defaults.
+func TestDecodeServiceConfig_NullDocument(t *testing.T) {
+	t.Parallel()
+
+	for _, doc := range nullDocuments {
+		t.Run(doc.name, func(t *testing.T) {
+			t.Parallel()
+
+			filename := createTempFile(t, nullDocFilename, doc.content)
+
+			for _, tt := range nullDocDecoders() {
+				t.Run(tt.name, func(t *testing.T) {
+					t.Parallel()
+
+					want, err := tt.defaults()
+					require.NoError(t, err)
+
+					var got any
+
+					require.NotPanics(t, func() {
+						got, err = tt.decode(t.Context(), filename)
+					})
+					require.NoError(t, err)
+					assert.Equal(t, want, got)
+				})
+			}
+		})
+	}
+}
+
+// TestDecodeBackupServiceConfig_NullDocumentFailsValidation pins the
+// user-visible outcome of a null backup config: a validation error instead of
+// a panic. Equivalence of all null documents to the defaults is covered by
+// TestDecodeServiceConfig_NullDocument, so one document is enough here.
+func TestDecodeBackupServiceConfig_NullDocumentFailsValidation(t *testing.T) {
+	t.Parallel()
+
+	filename := createTempFile(t, nullDocFilename, tildeDocument)
+
+	var (
+		config *BackupServiceConfig
+		err    error
+	)
+
+	require.NotPanics(t, func() {
+		config, err = DecodeBackupServiceConfig(t.Context(), filename)
+	})
+	require.NoError(t, err)
+	require.NotNil(t, config)
+	assert.ErrorContains(t, config.Validate(), "must specify either estimate, output-file or directory")
 }
 
 func TestDecodeFromFile(t *testing.T) {
@@ -540,6 +698,8 @@ func TestDecodeServerBackupServiceConfig(t *testing.T) {
 				assert.Equal(t, testServerBackupID, cfg.Validation.JobID)
 				assert.Equal(t, testServerBackupKeyPrefix, cfg.Validation.Path)
 				assert.Equal(t, 500, cfg.Validation.SampleSize)
+				assert.True(t, cfg.Validation.ParseSegments)
+				assert.Equal(t, "issues.jsonl", cfg.Validation.IssuesFile)
 			},
 		},
 		{
@@ -852,55 +1012,22 @@ func TestDecodeServerServiceConfigErrors(t *testing.T) {
 	})
 }
 
-func TestDecodeAppConfig(t *testing.T) {
-	t.Parallel()
-
-	t.Run("reads the app section and ignores the rest", func(t *testing.T) {
-		t.Parallel()
-
-		// The full schema is decoded later by the subcommand, so the sections
-		// this call does not care about must not make it fail.
-		filename := createTempFile(t, "app.yaml", validServerBackupYAML)
-
-		app, err := DecodeAppConfig(filename)
-		require.NoError(t, err)
-		require.NotNil(t, app)
-		assert.Equal(t, "info", app.LogLevel)
-	})
-
-	t.Run("falls back to defaults when the section is absent", func(t *testing.T) {
-		t.Parallel()
-
-		filename := createTempFile(t, "no_app.yaml", "backup:\n  namespace: ns1\n")
-
-		app, err := DecodeAppConfig(filename)
-		require.NoError(t, err)
-		require.NotNil(t, app)
-		assert.Equal(t, models.DefaultAppLogLevel, app.LogLevel)
-	})
-
-	t.Run("empty path", func(t *testing.T) {
-		t.Parallel()
-
-		app, err := DecodeAppConfig("")
-		require.Error(t, err)
-		require.Nil(t, app)
-		assert.Contains(t, err.Error(), "config path is empty")
-	})
-}
-
 // TestDecodeServerRestoreHydrateReplica pins down that hydrate-replica reaches the model
 // from the YAML as given, false included, and stays unset when the key is left out, so
 // that the validation can tell a setting of the other policy apart from an unset one.
 func TestDecodeServerRestoreHydrateReplica(t *testing.T) {
 	t.Parallel()
 
-	const restoreSection = `
+	const (
+		restoreSection = `
 restore:
   namespace: test
   backup-ids:
     - 261025T120000-ab12
 `
+		strictSection = restoreSection + "  policy: strict\n"
+		hydrateTrue   = "  hydrate-replica: true\n"
+	)
 
 	tests := []struct {
 		name       string
@@ -908,12 +1035,18 @@ restore:
 		want       *bool
 		wantErrMsg string
 	}{
-		{name: "left out", giveYAML: restoreSection},
-		{name: "false", giveYAML: restoreSection + "  hydrate-replica: false\n", want: new(false)},
-		{name: "true", giveYAML: restoreSection + "  hydrate-replica: true\n", want: new(true)},
+		{name: "left out", giveYAML: strictSection},
+		{name: "false", giveYAML: strictSection + "  hydrate-replica: false\n", want: new(false)},
+		{name: "true", giveYAML: strictSection + hydrateTrue, want: new(true)},
+		{
+			// The policy has no default: a cold restore is never started by leaving it out.
+			name:       "without a policy",
+			giveYAML:   restoreSection,
+			wantErrMsg: "policy is required",
+		},
 		{
 			name:       "with the fuzzy policy",
-			giveYAML:   restoreSection + "  policy: fuzzy\n  hydrate-replica: true\n",
+			giveYAML:   restoreSection + "  policy: fuzzy\n" + hydrateTrue,
 			want:       new(true),
 			wantErrMsg: "hydrate-replica requires policy strict",
 		},
@@ -938,6 +1071,175 @@ restore:
 			}
 
 			require.NoError(t, err)
+		})
+	}
+}
+
+// TestDecodeServiceConfig_SecretWithoutAgent checks that every configuration file
+// resolves its Secret Agent references when it is decoded: a reference with no
+// Secret Agent section is rejected instead of being passed on as text.
+func TestDecodeServiceConfig_SecretWithoutAgent(t *testing.T) {
+	t.Parallel()
+
+	const referenceYAML = "cluster:\n  user: secrets:resource:key\n"
+
+	tests := []struct {
+		name string
+		give func(ctx context.Context, filename string) error
+	}{
+		{
+			name: sectionBackup,
+			give: func(ctx context.Context, filename string) error {
+				_, err := DecodeBackupServiceConfig(ctx, filename)
+				return err
+			},
+		},
+		{
+			name: sectionRestore,
+			give: func(ctx context.Context, filename string) error {
+				_, err := DecodeRestoreServiceConfig(ctx, filename)
+				return err
+			},
+		},
+		{
+			name: "snapshot-backup",
+			give: func(ctx context.Context, filename string) error {
+				_, err := DecodeServerBackupServiceConfig(ctx, filename, ServerBackupCommandStart)
+				return err
+			},
+		},
+		{
+			name: "snapshot-restore",
+			give: func(ctx context.Context, filename string) error {
+				_, err := DecodeServerRestoreServiceConfig(ctx, filename, ServerRestoreCommandStart)
+				return err
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			filename := createTempFile(t, "secret_without_agent.yaml", referenceYAML)
+
+			err := tt.give(t.Context(), filename)
+			require.ErrorIs(t, err, secrets.ErrNoSecretAgent)
+			assert.ErrorContains(t, err, "cluster.user")
+		})
+	}
+}
+
+// Names of the configuration files and their sections, for the list tests.
+const (
+	nameScanBackupFile      = "scan backup file"
+	nameScanRestoreFile     = "scan restore file"
+	nameSnapshotBackupFile  = "snapshot backup file"
+	nameSnapshotRestoreFile = "snapshot restore file"
+	sectionBackup           = "backup"
+	sectionRestore          = "restore"
+	setListKey              = ".set-list"
+	// wantElementComma ends the error for a YAML list element that holds a comma.
+	wantElementComma = ` element at position 1 must not contain ","`
+)
+
+// TestDtoToServiceConfig_ListElements checks for every configuration file that the
+// conversion rejects a list element that holds a comma, before it is joined with the
+// other elements and would split into two.
+func TestDtoToServiceConfig_ListElements(t *testing.T) {
+	t.Parallel()
+
+	const (
+		elementComma = "a,b"
+
+		wantBackupSets  = sectionBackup + setListKey + wantElementComma
+		wantRestoreSets = sectionRestore + setListKey + wantElementComma
+	)
+
+	tests := []struct {
+		name    string
+		convert func() (any, error)
+		wantErr string
+	}{
+		{name: nameScanBackupFile, convert: func() (any, error) {
+			b := dto.DefaultBackup()
+			b.Backup.SetList = []string{elementComma}
+
+			return dtoToBackupServiceConfig(b)
+		}, wantErr: wantBackupSets},
+		{name: nameScanRestoreFile, convert: func() (any, error) {
+			r := dto.DefaultRestore()
+			r.Restore.SetList = []string{elementComma}
+
+			return dtoToRestoreServiceConfig(r)
+		}, wantErr: wantRestoreSets},
+		{name: nameSnapshotBackupFile, convert: func() (any, error) {
+			b := dto.DefaultServerBackup()
+			b.Backup.SetList = []string{elementComma}
+
+			return dtoToServerBackupServiceConfig(b, ServerBackupCommandStart)
+		}, wantErr: wantBackupSets},
+		{name: nameSnapshotRestoreFile, convert: func() (any, error) {
+			r := dto.DefaultServerRestore()
+			r.Restore.SetList = []string{elementComma}
+
+			return dtoToServerRestoreServiceConfig(r, ServerRestoreCommandStart)
+		}, wantErr: wantRestoreSets},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := tt.convert()
+			require.EqualError(t, err, tt.wantErr)
+			assert.Nil(t, cfg)
+		})
+	}
+}
+
+// TestDecodeServiceConfig_ListsBeforeSecrets checks for every configuration file that
+// an invalid list is reported before the secrets are loaded: the Secret Agent of the
+// file cannot be reached, and its error would otherwise hide the list error.
+func TestDecodeServiceConfig_ListsBeforeSecrets(t *testing.T) {
+	t.Parallel()
+
+	const (
+		// unreachableAgent points to a port that nothing listens on, and the cluster
+		// password is a reference to resolve through it.
+		unreachableAgent = "secret-agent:\n  address: 127.0.0.1\n  port: 1\n" +
+			"cluster:\n  password: secrets:resource:key\n"
+		commaSetList = "  set-list: [\"a,b\"]\n"
+	)
+
+	tests := []struct {
+		name    string
+		section string
+		decode  func(ctx context.Context, filename string) (any, error)
+	}{
+		{name: nameScanBackupFile, section: sectionBackup, decode: func(ctx context.Context, f string) (any, error) {
+			return DecodeBackupServiceConfig(ctx, f)
+		}},
+		{name: nameScanRestoreFile, section: sectionRestore, decode: func(ctx context.Context, f string) (any, error) {
+			return DecodeRestoreServiceConfig(ctx, f)
+		}},
+		{name: nameSnapshotBackupFile, section: sectionBackup, decode: func(ctx context.Context, f string) (any, error) {
+			return DecodeServerBackupServiceConfig(ctx, f, ServerBackupCommandStart)
+		}},
+		{name: nameSnapshotRestoreFile, section: sectionRestore, decode: func(ctx context.Context, f string) (any, error) {
+			return DecodeServerRestoreServiceConfig(ctx, f, ServerRestoreCommandStart)
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			file := createTempFile(t, "lists.yaml", unreachableAgent+tt.section+":\n"+commaSetList)
+
+			cfg, err := tt.decode(t.Context(), file)
+			require.EqualError(t, err, tt.section+setListKey+wantElementComma)
+			assert.Nil(t, cfg)
 		})
 	}
 }

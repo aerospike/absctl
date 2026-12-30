@@ -16,6 +16,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -30,8 +31,9 @@ const msgNoRunningRestore = "no running restore found, nothing to abort"
 // an abort has nothing left to do for. The server refuses to abort a FAILED job: a failed
 // cold restore is released with "snapshot-restore open" instead.
 //
-// RestoreStateUnknown is deliberately not one of them either, for the same reason as in
-// terminalBackupStates.
+// RestoreStateUnknown is deliberately not one of them: a state that could not be read says
+// nothing about whether the job runs, and refusing the abort on it would leave a running
+// restore with no way to stop it.
 var terminalRestoreStates = map[infomodels.RestoreState]bool{
 	infomodels.RestoreStateComplete: true,
 	infomodels.RestoreStateFailed:   true,
@@ -42,7 +44,13 @@ var terminalRestoreStates = map[infomodels.RestoreState]bool{
 // confirmed the namespace holds a restore to abort, and waits for the namespace to report
 // that it holds one no longer. With Async set it returns as soon as the cluster accepts
 // the abort.
+//
+// It requires the Abort section of the restore configuration.
 func (s *Service) AbortRestore(ctx context.Context) error {
+	if s.restoreCfg == nil || s.restoreCfg.Abort == nil {
+		return fmt.Errorf("failed to abort restore: %w", errCommandConfig)
+	}
+
 	client, err := s.newInfoClient(ctx)
 	if err != nil {
 		return err
@@ -131,7 +139,7 @@ func (s *Service) waitForRestoreAbort(
 	// The pre-abort check has seen the job running, so a job this wait never finds is one
 	// the cluster stopped reporting.
 	w := s.newRestoreWatch(client, namespace, jobID, startedJobConfirmations,
-		func(context.Context, *infomodels.ResponseRestoreState, bool) error {
+		func(context.Context, *infomodels.ResponseRestoreState, bool, time.Time) error {
 			return restoreMissingError(namespace, jobID, true)
 		})
 
@@ -182,7 +190,7 @@ func (s *Service) runningRestore(
 
 	// A job that never turns up leaves status nil, which is answered below.
 	w := s.newRestoreWatch(client, namespace, jobID, startedJobConfirmations,
-		func(context.Context, *infomodels.ResponseRestoreState, bool) error {
+		func(context.Context, *infomodels.ResponseRestoreState, bool, time.Time) error {
 			return nil
 		})
 

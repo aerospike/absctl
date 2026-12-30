@@ -133,9 +133,12 @@ func TestNewRestoreCmdInitError(t *testing.T) {
 
 // TestNewRestoreCmdPolicySettings pins down that a setting of one policy given on the
 // command line reaches the validation of "start" through the command flags, even at its
-// default value, and is refused with the other policy before the cluster is reached.
+// default value, and is refused with the other policy before the cluster is reached, and
+// that "start" without a policy is refused before the cluster is reached too.
 func TestNewRestoreCmdPolicySettings(t *testing.T) {
 	t.Parallel()
+
+	const flagPolicyArg = "--policy"
 
 	tests := []struct {
 		name       string
@@ -144,13 +147,18 @@ func TestNewRestoreCmdPolicySettings(t *testing.T) {
 	}{
 		{
 			name:       "strict setting with the fuzzy policy",
-			giveArgs:   []string{"--policy", "fuzzy", "--hydrate-replica"},
+			giveArgs:   []string{flagPolicyArg, "fuzzy", "--hydrate-replica"},
 			wantErrMsg: "hydrate-replica requires policy strict",
 		},
 		{
-			name:       "fuzzy setting at its default without a policy",
-			giveArgs:   []string{"--max-inflight", "200"},
+			name:       "fuzzy setting at its default with the strict policy",
+			giveArgs:   []string{flagPolicyArg, "strict", "--max-inflight", "200"},
 			wantErrMsg: "max-inflight requires policy fuzzy",
+		},
+		{
+			// The policy has no default: a cold restore is never started by leaving it out.
+			name:       "without a policy",
+			wantErrMsg: "policy is required",
 		},
 	}
 

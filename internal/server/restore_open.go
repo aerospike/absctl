@@ -17,6 +17,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -30,7 +31,13 @@ import (
 // With the job id given, it first checks that the cluster reports that job of the
 // namespace, and waits for the namespace to open to clients, unless Async is set;
 // without it, it returns as soon as the cluster accepts the request.
+//
+// It requires the Open section of the restore configuration.
 func (s *Service) OpenRestore(ctx context.Context) error {
+	if s.restoreCfg == nil || s.restoreCfg.Open == nil {
+		return fmt.Errorf("failed to open restore: %w", errCommandConfig)
+	}
+
 	client, err := s.newInfoClient(ctx)
 	if err != nil {
 		return err

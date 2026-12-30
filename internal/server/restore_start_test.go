@@ -15,9 +15,12 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/aerospike/absctl/internal/config"
@@ -60,9 +63,13 @@ func TestServiceStartRestore(t *testing.T) {
 	// logStarted is the line that names the job id generated for a started restore, which
 	// the other restore commands take.
 	logStarted := "job-id=" + testGeneratedRestoreJobID
+	// logReportLine marks the line of the report the restore ends with.
+	logReportLine := `msg="` + logRestoreReport + `"`
 
 	tests := []struct {
-		name            string
+		name string
+		// giveBackupIDs are the backups to restore, testRequestBackupID when empty.
+		giveBackupIDs   string
 		givePolicy      string
 		giveConsistency servermodels.AchievedConsistency
 		giveAsync       bool
@@ -77,14 +84,42 @@ func TestServiceStartRestore(t *testing.T) {
 		// wantStatusJobID is the job the status lookups follow, the generated one.
 		wantStatusJobID string
 		wantLogs        []string
+		// wantReportBackups are the backups the report of the restore names.
+		wantReportBackups []string
 	}{
 		{
-			name:            "follows the restore until it ends",
-			answers:         []restoreAnswer{fuzzyComplete},
-			wantStartCalls:  1,
-			wantCalls:       1,
-			wantStatusJobID: testGeneratedRestoreJobID,
-			wantLogs:        []string{logStarted},
+			name:              "follows the restore until it ends",
+			answers:           []restoreAnswer{fuzzyComplete},
+			wantStartCalls:    1,
+			wantCalls:         1,
+			wantStatusJobID:   testGeneratedRestoreJobID,
+			wantLogs:          []string{logStarted, logRestoreReport},
+			wantReportBackups: []string{testRequestBackupID},
+		},
+		{
+			// The report lists every backup of the chain, in the order of the request.
+			name:              "lists the backups of a chain in the report",
+			giveBackupIDs:     testRequestBackupIDs,
+			answers:           []restoreAnswer{fuzzyComplete},
+			wantStartCalls:    1,
+			wantCalls:         1,
+			wantStatusJobID:   testGeneratedRestoreJobID,
+			wantLogs:          []string{logRestoreReport},
+			wantReportBackups: []string{testRequestBackupID, testRequestBackupID2},
+		},
+		{
+			// A restore that fails is reported too, so that it is clear what it was
+			// restoring.
+			name: "lists the backups of a failed restore in the report",
+			answers: []restoreAnswer{
+				{status: testFailedRestore(testFuzzyStatus(infomodels.RestoreStateFailed))},
+			},
+			wantErr:           errRestoreFailed,
+			wantStartCalls:    1,
+			wantCalls:         1,
+			wantStatusJobID:   testGeneratedRestoreJobID,
+			wantLogs:          []string{logRestoreReport},
+			wantReportBackups: []string{testRequestBackupID},
 		},
 		{
 			// The cold restore cannot start before the storage is cleared, which is left
@@ -99,7 +134,7 @@ func TestServiceStartRestore(t *testing.T) {
 			wantStartCalls:  1,
 			wantCalls:       3,
 			wantStatusJobID: testGeneratedRestoreJobID,
-			wantLogs:        []string{logStarted, logClearHint, logClearWait, msgRestoreComplete},
+			wantLogs:        []string{logStarted, logClearHint, logClearWait, logRestoreReport},
 		},
 		{
 			// Clearing cannot help a job that is already stopping, so it is followed to
@@ -168,25 +203,40 @@ func TestServiceStartRestore(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			manifest, err := json.Marshal(servermodels.Metadata{
-				BackupID:            testRequestBackupID,
-				Namespace:           testRequestNamespace,
-				Status:              servermodels.BackupStatusComplete,
-				AchievedConsistency: tt.giveConsistency,
-			})
-			require.NoError(t, err)
+			backupIDs := cmp.Or(tt.giveBackupIDs, testRequestBackupID)
+
+			// Every backup has a manifest of its own, so that the report can tell them
+			// apart. The incremental ones are read from under the path.
+			manifests := make(map[string][]byte)
+
+			for i, id := range strings.Split(backupIDs, ",") {
+				manifest, err := json.Marshal(servermodels.Metadata{
+					BackupID:            id,
+					Namespace:           testRequestNamespace,
+					Status:              servermodels.BackupStatusComplete,
+					AchievedConsistency: tt.giveConsistency,
+				})
+				require.NoError(t, err)
+
+				key := testBackupPath + "/" + id + testManifestSuffix
+				if i == 0 {
+					key = testMetadataKey + testManifestSuffix
+				}
+
+				manifests[key] = manifest
+			}
 
 			svc, buf := newTestService(t)
 			svc.restoreCfg.Start = &models.ServerRestore{
 				Namespace: testRequestNamespace,
-				BackupIDs: testRequestBackupID,
+				BackupIDs: backupIDs,
 				Path:      testBackupPath,
 				Async:     tt.giveAsync,
 			}
 			svc.restoreCfg.Start.Policy = tt.givePolicy
 			svc.restoreCfg.AwsS3 = testRequestS3()
 			svc.metadataS3Client = func(context.Context, *models.AwsS3) (s3API, error) {
-				return &fakeManifestS3{manifest: manifest}, nil
+				return &fakeManifestS3{manifestsByKey: manifests}, nil
 			}
 
 			client := &fakeRestoreInfoClient{
@@ -199,7 +249,7 @@ func TestServiceStartRestore(t *testing.T) {
 				stableIgnoreMigrations: true,
 			}
 
-			err = svc.startRestore(t.Context(), client)
+			err := svc.startRestore(t.Context(), client)
 
 			// A restore writes the whole namespace, so it must not start while
 			// migrations are in flight: the check never ignores them.
@@ -219,6 +269,26 @@ func TestServiceStartRestore(t *testing.T) {
 
 			for _, want := range tt.wantLogs {
 				assert.Contains(t, buf.String(), want)
+			}
+
+			// The backups are looked for in the report line alone: the line that
+			// announces the started restore names them as well.
+			var reportLine string
+
+			for line := range strings.Lines(buf.String()) {
+				if strings.Contains(line, logReportLine) {
+					reportLine = line
+				}
+			}
+
+			// The backups follow one another in the order of the chain.
+			last := -1
+
+			for _, backupID := range tt.wantReportBackups {
+				at := strings.Index(reportLine, backupID)
+				require.Greater(t, at, last, "backup %s must follow the backups before it", backupID)
+
+				last = at
 			}
 		})
 	}
@@ -244,6 +314,24 @@ func TestServiceRestoreRequest(t *testing.T) {
 				return &infomodels.RequestRestore{
 					RequestCommon: testRequestCommon(),
 					BackupIDs:     testRequestBackupID,
+				}
+			},
+		},
+		{
+			// White space around the list elements is not sent.
+			name: "padded lists",
+			give: &models.ServerRestore{
+				Namespace: testRequestNamespace,
+				BackupIDs: testRequestBackupID + " , " + testRequestBackupID2,
+				SetList:   testRequestSetListPadded,
+			},
+			want: func() *infomodels.RequestRestore {
+				common := testRequestCommon()
+				common.SetList = testRequestSetList
+
+				return &infomodels.RequestRestore{
+					RequestCommon: common,
+					BackupIDs:     testRequestBackupIDs,
 				}
 			},
 		},
@@ -471,12 +559,19 @@ func TestServiceCheckBackupExistsReadsUnderPrefix(t *testing.T) {
 func TestServiceCheckBackupsExistReadsEveryBackup(t *testing.T) {
 	t.Parallel()
 
-	manifest, err := json.Marshal(servermodels.Metadata{
-		BackupID:  testRequestBackupID,
-		Namespace: testRequestNamespace,
-		Status:    servermodels.BackupStatusComplete,
-	})
-	require.NoError(t, err)
+	// Every backup is read from a key of its own, and its manifest names it.
+	manifests := make(map[string][]byte, 2)
+
+	for _, id := range []string{testRequestBackupID, testRequestBackupID2} {
+		manifest, err := json.Marshal(servermodels.Metadata{
+			BackupID:  id,
+			Namespace: testRequestNamespace,
+			Status:    servermodels.BackupStatusComplete,
+		})
+		require.NoError(t, err)
+
+		manifests[id+testManifestSuffix] = manifest
+	}
 
 	tests := []struct {
 		name          string
@@ -502,7 +597,7 @@ func TestServiceCheckBackupsExistReadsEveryBackup(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			client := &fakeManifestS3{manifest: manifest}
+			client := &fakeManifestS3{manifestsByKey: manifests}
 			svc := &Service{logger: slog.New(slog.DiscardHandler)}
 
 			backups, err := svc.checkBackupsExist(t.Context(), client, testBucket, "", tt.giveBackupIDs)
@@ -517,12 +612,18 @@ func TestServiceCheckBackupsExistReadsEveryBackup(t *testing.T) {
 func TestServiceCheckRestoreBackupsExist(t *testing.T) {
 	t.Parallel()
 
-	manifest, err := json.Marshal(servermodels.Metadata{
-		BackupID:  testRequestBackupID,
-		Namespace: testRequestNamespace,
-		Status:    servermodels.BackupStatusComplete,
-	})
-	require.NoError(t, err)
+	manifestOf := func(t *testing.T, id string) []byte {
+		t.Helper()
+
+		manifest, err := json.Marshal(servermodels.Metadata{
+			BackupID:  id,
+			Namespace: testRequestNamespace,
+			Status:    servermodels.BackupStatusComplete,
+		})
+		require.NoError(t, err)
+
+		return manifest
+	}
 
 	tests := []struct {
 		name                string
@@ -553,6 +654,27 @@ func TestServiceCheckRestoreBackupsExist(t *testing.T) {
 			},
 		},
 		{
+			// The incremental backups are read one by one, and kept, in the order of the
+			// request.
+			name:          "several incremental backups keep the order of the request",
+			giveBackupIDs: testRequestBackupIDs + "," + testRequestBackupID3,
+			wantKeys: []string{
+				testMetadataKey + testManifestSuffix,
+				testBackupPath + "/" + testRequestBackupID2 + testManifestSuffix,
+				testBackupPath + "/" + testRequestBackupID3 + testManifestSuffix,
+			},
+		},
+		{
+			name:                "several incremental backups under the incremental path",
+			giveBackupIDs:       testRequestBackupIDs + "," + testRequestBackupID3,
+			giveIncrementalPath: "/" + testIncrementalPath + "/",
+			wantKeys: []string{
+				testMetadataKey + testManifestSuffix,
+				testIncrementalPath + "/" + testRequestBackupID2 + testManifestSuffix,
+				testIncrementalPath + "/" + testRequestBackupID3 + testManifestSuffix,
+			},
+		},
+		{
 			// An incremental path that normalizes to nothing is not sent, so the server
 			// reads the incremental backups under the path, and so does the check.
 			name:                "incremental path that normalizes to nothing reads under the path",
@@ -569,7 +691,17 @@ func TestServiceCheckRestoreBackupsExist(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			client := &fakeManifestS3{manifest: manifest}
+			// Every backup is read from a key of its own, so its manifest names it and
+			// the manifests returned can be told apart.
+			ids := strings.Split(tt.giveBackupIDs, ",")
+			require.Len(t, tt.wantKeys, len(ids))
+
+			manifests := make(map[string][]byte, len(ids))
+			for i, id := range ids {
+				manifests[tt.wantKeys[i]] = manifestOf(t, id)
+			}
+
+			client := &fakeManifestS3{manifestsByKey: manifests}
 			svc := &Service{
 				logger: slog.New(slog.DiscardHandler),
 				restoreCfg: &config.ServerRestoreServiceConfig{
@@ -582,9 +714,161 @@ func TestServiceCheckRestoreBackupsExist(t *testing.T) {
 				},
 			}
 
-			require.NoError(t, svc.checkRestoreBackupsExist(t.Context(), client))
+			backups, err := svc.checkRestoreBackupsExist(t.Context(), client)
+			require.NoError(t, err)
 
 			assert.Equal(t, tt.wantKeys, client.keys)
+
+			// Every backup read is kept for the report the restore ends with, in the
+			// order of the request.
+			gotIDs := make([]string, 0, len(backups))
+			for i := range backups {
+				gotIDs = append(gotIDs, backups[i].BackupID)
+			}
+
+			assert.Equal(t, ids, gotIDs)
+		})
+	}
+}
+
+// TestServiceCheckRestoreBackupsChain pins down that the manifests of the backups of a
+// restore are not taken at their word: each one must name the backup it is read for, the
+// first backup of a chain must be full, and the backups must share one scope. A single
+// backup may be of any type. A manifest that leaves out its type or scope, as an older
+// server writes it, is left for the cluster to check.
+func TestServiceCheckRestoreBackupsChain(t *testing.T) {
+	t.Parallel()
+
+	const (
+		testScope      = "a1b2c3d4e5f60718"
+		testOtherScope = "0f1e2d3c4b5a6978"
+	)
+
+	manifest := func(id string, backupType servermodels.BackupType, scope string) servermodels.Metadata {
+		return servermodels.Metadata{
+			BackupID:   id,
+			Namespace:  testRequestNamespace,
+			Status:     servermodels.BackupStatusComplete,
+			BackupType: backupType,
+			Scope:      scope,
+		}
+	}
+
+	// otherNamespace is a manifest of a backup taken from a namespace other than the one
+	// restored to, which is left for the cluster to check.
+	otherNamespace := manifest(testRequestBackupID, servermodels.BackupTypeFull, testScope)
+	otherNamespace.Namespace = testNamespace
+
+	tests := []struct {
+		name string
+		// giveFirst and giveSecond are the manifests served for the backups of the
+		// restore, in its order.
+		giveFirst  servermodels.Metadata
+		giveSecond servermodels.Metadata
+		// giveFirstOnly restores the first backup alone, so giveSecond is not read.
+		giveFirstOnly bool
+		wantErr       error
+		wantErrMsg    string
+	}{
+		{
+			// The type follows from the modified bounds alone, so a single backup with a
+			// bound is not necessarily an increment of another one.
+			name:          "single incremental backup",
+			giveFirst:     manifest(testRequestBackupID, servermodels.BackupTypeIncremental, testScope),
+			giveFirstOnly: true,
+		},
+		{
+			name:       "full backup and incremental backup of one scope",
+			giveFirst:  manifest(testRequestBackupID, servermodels.BackupTypeFull, testScope),
+			giveSecond: manifest(testRequestBackupID2, servermodels.BackupTypeIncremental, testScope),
+		},
+		{
+			name:       "manifests without type and scope",
+			giveFirst:  manifest(testRequestBackupID, "", ""),
+			giveSecond: manifest(testRequestBackupID2, "", ""),
+		},
+		{
+			name:       "scope on one manifest only",
+			giveFirst:  manifest(testRequestBackupID, servermodels.BackupTypeFull, ""),
+			giveSecond: manifest(testRequestBackupID2, servermodels.BackupTypeIncremental, testScope),
+		},
+		{
+			name:       "manifests of another namespace",
+			giveFirst:  otherNamespace,
+			giveSecond: manifest(testRequestBackupID2, servermodels.BackupTypeIncremental, testScope),
+		},
+		{
+			name:       "first backup is incremental",
+			giveFirst:  manifest(testRequestBackupID, servermodels.BackupTypeIncremental, testScope),
+			giveSecond: manifest(testRequestBackupID2, servermodels.BackupTypeIncremental, testScope),
+			wantErr:    errBackupChain,
+			wantErrMsg: fmt.Sprintf("backup %s is %q", testRequestBackupID, servermodels.BackupTypeIncremental),
+		},
+		{
+			name:       "backups of different scopes",
+			giveFirst:  manifest(testRequestBackupID, servermodels.BackupTypeFull, testScope),
+			giveSecond: manifest(testRequestBackupID2, servermodels.BackupTypeIncremental, testOtherScope),
+			wantErr:    errBackupChain,
+			wantErrMsg: fmt.Sprintf("backup %s has scope %q, backup %s has scope %q",
+				testRequestBackupID, testScope, testRequestBackupID2, testOtherScope),
+		},
+		{
+			name:       "manifest of the first backup names another backup",
+			giveFirst:  manifest(testForeignBackupID, servermodels.BackupTypeFull, testScope),
+			giveSecond: manifest(testRequestBackupID2, servermodels.BackupTypeIncremental, testScope),
+			wantErr:    errManifestMismatch,
+			wantErrMsg: manifestMismatchMsg(testRequestBackupID, testForeignBackupID),
+		},
+		{
+			name:       "manifest of the second backup names another backup",
+			giveFirst:  manifest(testRequestBackupID, servermodels.BackupTypeFull, testScope),
+			giveSecond: manifest(testForeignBackupID, servermodels.BackupTypeIncremental, testScope),
+			wantErr:    errManifestMismatch,
+			wantErrMsg: manifestMismatchMsg(testRequestBackupID2, testForeignBackupID),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			firstManifest, err := json.Marshal(tt.giveFirst)
+			require.NoError(t, err)
+
+			secondManifest, err := json.Marshal(tt.giveSecond)
+			require.NoError(t, err)
+
+			backupIDs, wantLen := testRequestBackupIDs, 2
+			if tt.giveFirstOnly {
+				backupIDs, wantLen = testRequestBackupID, 1
+			}
+
+			client := &fakeManifestS3{manifestsByKey: map[string][]byte{
+				testRequestBackupID + testManifestSuffix:  firstManifest,
+				testRequestBackupID2 + testManifestSuffix: secondManifest,
+			}}
+			svc := &Service{
+				logger: slog.New(slog.DiscardHandler),
+				restoreCfg: &config.ServerRestoreServiceConfig{
+					Start: &models.ServerRestore{
+						BackupIDs: backupIDs,
+						Policy:    string(infomodels.RestorePolicyStrict),
+					},
+					AwsS3: testRequestS3(),
+				},
+			}
+
+			backups, err := svc.checkRestoreBackupsExist(t.Context(), client)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				require.ErrorContains(t, err, tt.wantErrMsg)
+				assert.Nil(t, backups)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Len(t, backups, wantLen)
 		})
 	}
 }
@@ -644,7 +928,7 @@ func TestServiceCheckRestoreBackupsConsistency(t *testing.T) {
 				},
 			}
 
-			err := svc.checkRestoreBackupsExist(t.Context(), client)
+			_, err := svc.checkRestoreBackupsExist(t.Context(), client)
 			require.ErrorIs(t, err, errBackupConsistency)
 			require.ErrorContains(t, err, testRequestBackupID2)
 			require.ErrorContains(t, err, errMsgOnItsOwn)
@@ -684,7 +968,9 @@ func TestCheckBackupsConsistency(t *testing.T) {
 			giveBackups: []servermodels.Metadata{strictBackup, strictBackup},
 		},
 		{
-			name:        "default policy of a strict backup",
+			// checkBackupsConsistency reads an unset policy as not fuzzy, although the
+			// validation refuses a restore without one.
+			name:        "unset policy of a strict backup",
 			giveBackups: []servermodels.Metadata{strictBackup},
 		},
 		{
@@ -694,8 +980,7 @@ func TestCheckBackupsConsistency(t *testing.T) {
 			wantErrMsg:  errMsgRestoreWithFuzzy,
 		},
 		{
-			// An empty policy is the server default, strict.
-			name:        "default policy of a fuzzy backup",
+			name:        "unset policy of a fuzzy backup",
 			giveBackups: []servermodels.Metadata{fuzzyBackup},
 			wantErrMsg:  errMsgRestoreWithFuzzy,
 		},

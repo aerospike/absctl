@@ -65,9 +65,12 @@ type AzureBlob struct {
 }
 
 func NewAzureBlob(operation Operation) *AzureBlob {
-	return &AzureBlob{
+	f := &AzureBlob{
 		operation: operation,
 	}
+	f.StorageCommon = newStorageCommon(operation)
+
+	return f
 }
 
 func (f *AzureBlob) NewFlagSet() *pflag.FlagSet {

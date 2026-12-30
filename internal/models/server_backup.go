@@ -17,6 +17,7 @@ package models
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -95,14 +96,8 @@ func (s *ServerBackup) Validate() error {
 // validateSetList rejects the set of the multi-record transaction monitor records, which
 // a backup cannot name. The rest of the list is checked by ServerCommon.
 func (s *ServerBackup) validateSetList() error {
-	if s.SetList == "" {
-		return nil
-	}
-
-	for name := range strings.SplitSeq(s.SetList, serverNameListSeparator) {
-		if name == mrtMonitorSet {
-			return fmt.Errorf("set-list must not name the MRT monitor set %s", mrtMonitorSet)
-		}
+	if slices.Contains(SplitList(s.SetList), mrtMonitorSet) {
+		return fmt.Errorf("set-list must not name the MRT monitor set %s", mrtMonitorSet)
 	}
 
 	return nil
@@ -238,6 +233,14 @@ type ServerBackupValidate struct {
 	// SampleSize specifies the sample size limit for validation operations.
 	// Zero means that every segment is validated.
 	SampleSize int
+	// ParseSegments makes validation parse every checked segment record by record,
+	// on top of comparing its size and checksum against its manifest.
+	ParseSegments bool
+	// IssuesFile is the file the issues found by validation are written to. Empty
+	// means a file named after the backup id and the start time of the run, in the
+	// current directory, or in the temporary directory when the current one cannot be
+	// written to.
+	IssuesFile string
 }
 
 func (s *ServerBackupValidate) Validate() error {

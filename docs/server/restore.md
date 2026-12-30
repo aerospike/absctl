@@ -22,6 +22,14 @@ only, and the restore starts once the storage is cleared anyway.
 With --async the command returns as soon as the cluster accepts the
 restore and does not wait for the clear.
 
+When the job ends, the command prints a report. If the cluster does not
+report when the job finished, the duration in the report is approximate:
+it is measured up to when the command saw the job end, rounded to the
+second, and marked with "~" in the text report (the JSON log carries the
+same value without the mark). When the command cannot tell when the job
+ended, such as for a job it never saw running, the text report shows the
+duration as "-" and the JSON log leaves it out.
+
 ### Supported flags
 ```bash
 
@@ -29,39 +37,39 @@ Usage:
   absctl snapshot-restore start [flags]
 
 General Flags:
-  -Z, --help               Display help information.
-  -v, --verbose            Enable more detailed logging.
-      --log-level string   Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
-      --log-json           Set output in JSON format for parsing by external tools.
-      --log-file string    Path to log file. If empty, logs will be printed to stderr.
-      --config string      Path to YAML configuration file.
+  -Z, --help[=true|false]       Display help information.
+  -v, --verbose[=true|false]    Enable more detailed logging.
+      --log-level string        Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
+      --log-json[=true|false]   Set output in JSON format for parsing by external tools.
+      --log-file string         Path to log file. If empty, logs will be printed to stderr.
+      --config string           Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
 
 Aerospike Client Flags:
-  -h, --host host[:tls-name][:port][,...]                                                           The Aerospike host. (default 127.0.0.1)
-  -p, --port int                                                                                    The default Aerospike port. (default 3000)
-  -U, --user string                                                                                 The Aerospike user for the connection to the Aerospike cluster.
-  -P, --password "env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"                   The Aerospike password for the connection to the Aerospike
-                                                                                                    cluster.
-      --auth INTERNAL,EXTERNAL,PKI                                                                  The authentication mode used by the Aerospike server. INTERNAL
-                                                                                                    uses standard user/pass. EXTERNAL uses external methods (like LDAP)
-                                                                                                    which are configured on the server. EXTERNAL requires TLS. PKI allows
-                                                                                                    TLS authentication and authorization based on a certificate. No
-                                                                                                    username needs to be configured. (default INTERNAL)
-      --tls-enable                                                                                  Enable TLS authentication with Aerospike. If false, other TLS
-                                                                                                    options are ignored.
-      --tls-name string                                                                             The server TLS context to use to authenticate the connection to
-                                                                                                    Aerospike.
-      --tls-cafile env-b64:<cert>,b64:<cert>,<cert-file-name>                                       The CA used when connecting to Aerospike.
-      --tls-capath <cert-path-name>                                                                 A path containing CAs for connecting to Aerospike.
-      --tls-certfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                     The certificate file for mutual TLS authentication with
-                                                                                                    Aerospike.
-      --tls-keyfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                      The key file used for mutual TLS authentication with Aerospike.
-      --tls-keyfile-password "env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"       The password used to decrypt the key file if encrypted.
-      --tls-protocols "[[+][-]all] [[+][-]TLSv1] [[+][-]TLSv1.1] [[+][-]TLSv1.2] [[+][-]TLSv1.3]"   Set the TLS protocol selection criteria. This format is the same
-                                                                                                    as Apache's SSLProtocol documented at
-                                                                                                    https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol (default +TLSv1.2)
-      --services-alternate                                                                          Determines if the client should use "services-alternate" instead
-                                                                                                    of "services" in info request during cluster tending.
+  -h, --host host[:tls-name][:port][,...]                                                                     The Aerospike host. (default 127.0.0.1)
+  -p, --port int                                                                                              The default Aerospike port. (default 3000)
+  -U, --user string                                                                                           The Aerospike user for the connection to the Aerospike cluster.
+  -P, --password "env:<env-var>,env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"               The Aerospike password for the connection to the Aerospike
+                                                                                                              cluster.
+      --auth INTERNAL,EXTERNAL,PKI                                                                            The authentication mode used by the Aerospike server. INTERNAL
+                                                                                                              uses standard user/pass. EXTERNAL uses external methods (like LDAP)
+                                                                                                              which are configured on the server. EXTERNAL requires TLS. PKI allows
+                                                                                                              TLS authentication and authorization based on a certificate. No
+                                                                                                              username needs to be configured. (default INTERNAL)
+      --tls-enable[=true|false]                                                                               Enable TLS authentication with Aerospike. If false, other TLS
+                                                                                                              options are ignored.
+      --tls-name string                                                                                       The server TLS context to use to authenticate the connection to
+                                                                                                              Aerospike.
+      --tls-cafile env-b64:<cert>,b64:<cert>,<cert-file-name>                                                 The CA used when connecting to Aerospike.
+      --tls-capath <cert-path-name>                                                                           A path containing CAs for connecting to Aerospike.
+      --tls-certfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                               The certificate file for mutual TLS authentication with
+                                                                                                              Aerospike.
+      --tls-keyfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                                The key file used for mutual TLS authentication with Aerospike.
+      --tls-keyfile-password "env:<env-var>,env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"   The password used to decrypt the key file if encrypted.
+      --tls-protocols "[[+][-]all] [[+][-]TLSv1] [[+][-]TLSv1.1] [[+][-]TLSv1.2] [[+][-]TLSv1.3]"             Set the TLS protocol selection criteria. This format is the same
+                                                                                                              as Apache's SSLProtocol documented at
+                                                                                                              https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol (default +TLSv1.2)
+      --services-alternate[=true|false]                                                                       Determines if the client should use "services-alternate" instead
+                                                                                                              of "services" in info request during cluster tending.
       --client-timeout int         Initial host connection timeout duration. The timeout when opening a connection
                                    to the server host for the first time. (default 30000)
       --client-idle-timeout int    Idle timeout. Every time a connection is used, its idle
@@ -89,9 +97,9 @@ Restore Flags:
                                         Default: restore all sets.
       --filter-exp string               Base64 encoded filter expression. Only matching records are restored,
                                         deletes are always applied.
-  -I, --no-indexes                      Don't restore any secondary indexes.
-      --no-udfs                         Don't restore any UDFs.
-      --async                           Return as soon as the cluster accepts the restore, without
+  -I, --no-indexes[=true|false]         Don't restore any secondary indexes.
+      --no-udfs[=true|false]            Don't restore any UDFs.
+      --async[=true|false]              Return as soon as the cluster accepts the restore, without
                                         following its progress. Use the progress command to follow
                                         the restore later.
       --parallel-download-threads int   Number of threads per node that download the backup files, from 1 to 128.
@@ -103,8 +111,7 @@ Restore Flags:
                                         namespace to clients, empties it and hydrates its partitions from
                                         strict backups only. fuzzy writes the records into the live namespace,
                                         from a single fuzzy backup, or from one or more strict backups.
-                                        The value is case-insensitive. If empty, the server default is used,
-                                        which is strict.
+                                        The value is case-insensitive. Required.
                                         The flags below apply to one policy only: --hydrate-replica to strict,
                                         the others to fuzzy. A flag that is not set is not sent, and the server
                                         applies its default, which is the default shown.
@@ -122,7 +129,9 @@ AWS Storage Flags:
 For S3, the storage bucket name must be set with the --s3-bucket-name flag.
 --directory path will only contain the folder name.
 --s3-endpoint-override is used for MinIO storage instead of AWS.
-Any AWS parameter can be retrieved from Secret Agent.
+With a Secret Agent configured, the values of these flags can be fetched from it:
+--s3-bucket-name, --s3-region, --s3-profile, --s3-endpoint-override, --s3-access-key-id,
+--s3-secret-access-key.
       --s3-bucket-name string         Existing S3 bucket name
       --s3-region string              The S3 region that the bucket(s) exist in. Required.
       --s3-profile string             The S3 profile to use for credentials.
@@ -136,19 +145,26 @@ Any AWS parameter can be retrieved from Secret Agent.
 Secret Agent Flags:
 Options pertaining to the Aerospike Secret Agent.
 See documentation here: https://aerospike.com/docs/tools/secret-agent.
-Both backup and restore commands support getting all the cloud configuration parameters
-from the Aerospike Secret Agent.
-To use a secret as an option, use this format: 'secrets:<resource_name>:<secret_name>'
-Example: absctl snapshot-restore --azure-account-name secret:resource1:azaccount
+The values of these flags can be fetched from the Aerospike Secret Agent:
+--host, --port, --user, --password, --tls-name, --tls-cafile, --tls-capath, --tls-certfile,
+--tls-keyfile, --tls-keyfile-password, --tls-protocols.
+Every storage section names the flags of the section that can be fetched too.
+The --tls-* flags among them are used, and their secrets fetched, only with --tls-enable.
+A 'secrets:' value is an error when no Secret Agent is configured with --sa-address.
+To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'
+Example: absctl snapshot-restore start --s3-secret-access-key secrets:resource1:s3secret
       --sa-connection-type string   Secret Agent connection type. Supported types: TCP, UNIX. (default "TCP")
       --sa-address string           Secret Agent host for TCP connection or socket file path for UDS connection.
       --sa-port int                 Secret Agent port (only for TCP connection).
-      --sa-timeout int              Secret Agent connection and reading timeout. (default 10000)
+      --sa-timeout int              Secret Agent request timeout in milliseconds. It bounds the whole request,
+                                    from connecting to receiving the response. (default 10000)
       --sa-ca-file string           Path to ca file for encrypted connections.
       --sa-tls-name string          TLS name (SNI) for encrypted connections.
       --sa-cert-file string         Path to a client certificate file for mutual TLS authentication.
+                                    Requires --sa-key-file and --sa-ca-file.
       --sa-key-file string          Path to a client private key file for mutual TLS authentication.
-      --sa-is-base64                Whether Secret Agent responses are Base64 encoded.
+                                    Requires --sa-cert-file and --sa-ca-file.
+      --sa-is-base64[=true|false]   Whether Secret Agent responses are Base64 encoded.
 ```
 
 ## progress
@@ -158,6 +174,14 @@ Show the progress of a restore
 Show the progress of a server-integrated restore job.
 With --watch the progress is followed until the restore completes.
 
+When the job ends, the command prints a report. If the cluster does not
+report when the job finished, the duration in the report is approximate:
+it is measured up to when the command saw the job end, rounded to the
+second, and marked with "~" in the text report (the JSON log carries the
+same value without the mark). When the command cannot tell when the job
+ended, such as for a job it never saw running, the text report shows the
+duration as "-" and the JSON log leaves it out.
+
 ### Supported flags
 ```bash
 
@@ -165,39 +189,39 @@ Usage:
   absctl snapshot-restore progress [flags]
 
 General Flags:
-  -Z, --help               Display help information.
-  -v, --verbose            Enable more detailed logging.
-      --log-level string   Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
-      --log-json           Set output in JSON format for parsing by external tools.
-      --log-file string    Path to log file. If empty, logs will be printed to stderr.
-      --config string      Path to YAML configuration file.
+  -Z, --help[=true|false]       Display help information.
+  -v, --verbose[=true|false]    Enable more detailed logging.
+      --log-level string        Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
+      --log-json[=true|false]   Set output in JSON format for parsing by external tools.
+      --log-file string         Path to log file. If empty, logs will be printed to stderr.
+      --config string           Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
 
 Aerospike Client Flags:
-  -h, --host host[:tls-name][:port][,...]                                                           The Aerospike host. (default 127.0.0.1)
-  -p, --port int                                                                                    The default Aerospike port. (default 3000)
-  -U, --user string                                                                                 The Aerospike user for the connection to the Aerospike cluster.
-  -P, --password "env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"                   The Aerospike password for the connection to the Aerospike
-                                                                                                    cluster.
-      --auth INTERNAL,EXTERNAL,PKI                                                                  The authentication mode used by the Aerospike server. INTERNAL
-                                                                                                    uses standard user/pass. EXTERNAL uses external methods (like LDAP)
-                                                                                                    which are configured on the server. EXTERNAL requires TLS. PKI allows
-                                                                                                    TLS authentication and authorization based on a certificate. No
-                                                                                                    username needs to be configured. (default INTERNAL)
-      --tls-enable                                                                                  Enable TLS authentication with Aerospike. If false, other TLS
-                                                                                                    options are ignored.
-      --tls-name string                                                                             The server TLS context to use to authenticate the connection to
-                                                                                                    Aerospike.
-      --tls-cafile env-b64:<cert>,b64:<cert>,<cert-file-name>                                       The CA used when connecting to Aerospike.
-      --tls-capath <cert-path-name>                                                                 A path containing CAs for connecting to Aerospike.
-      --tls-certfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                     The certificate file for mutual TLS authentication with
-                                                                                                    Aerospike.
-      --tls-keyfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                      The key file used for mutual TLS authentication with Aerospike.
-      --tls-keyfile-password "env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"       The password used to decrypt the key file if encrypted.
-      --tls-protocols "[[+][-]all] [[+][-]TLSv1] [[+][-]TLSv1.1] [[+][-]TLSv1.2] [[+][-]TLSv1.3]"   Set the TLS protocol selection criteria. This format is the same
-                                                                                                    as Apache's SSLProtocol documented at
-                                                                                                    https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol (default +TLSv1.2)
-      --services-alternate                                                                          Determines if the client should use "services-alternate" instead
-                                                                                                    of "services" in info request during cluster tending.
+  -h, --host host[:tls-name][:port][,...]                                                                     The Aerospike host. (default 127.0.0.1)
+  -p, --port int                                                                                              The default Aerospike port. (default 3000)
+  -U, --user string                                                                                           The Aerospike user for the connection to the Aerospike cluster.
+  -P, --password "env:<env-var>,env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"               The Aerospike password for the connection to the Aerospike
+                                                                                                              cluster.
+      --auth INTERNAL,EXTERNAL,PKI                                                                            The authentication mode used by the Aerospike server. INTERNAL
+                                                                                                              uses standard user/pass. EXTERNAL uses external methods (like LDAP)
+                                                                                                              which are configured on the server. EXTERNAL requires TLS. PKI allows
+                                                                                                              TLS authentication and authorization based on a certificate. No
+                                                                                                              username needs to be configured. (default INTERNAL)
+      --tls-enable[=true|false]                                                                               Enable TLS authentication with Aerospike. If false, other TLS
+                                                                                                              options are ignored.
+      --tls-name string                                                                                       The server TLS context to use to authenticate the connection to
+                                                                                                              Aerospike.
+      --tls-cafile env-b64:<cert>,b64:<cert>,<cert-file-name>                                                 The CA used when connecting to Aerospike.
+      --tls-capath <cert-path-name>                                                                           A path containing CAs for connecting to Aerospike.
+      --tls-certfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                               The certificate file for mutual TLS authentication with
+                                                                                                              Aerospike.
+      --tls-keyfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                                The key file used for mutual TLS authentication with Aerospike.
+      --tls-keyfile-password "env:<env-var>,env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"   The password used to decrypt the key file if encrypted.
+      --tls-protocols "[[+][-]all] [[+][-]TLSv1] [[+][-]TLSv1.1] [[+][-]TLSv1.2] [[+][-]TLSv1.3]"             Set the TLS protocol selection criteria. This format is the same
+                                                                                                              as Apache's SSLProtocol documented at
+                                                                                                              https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol (default +TLSv1.2)
+      --services-alternate[=true|false]                                                                       Determines if the client should use "services-alternate" instead
+                                                                                                              of "services" in info request during cluster tending.
       --client-timeout int         Initial host connection timeout duration. The timeout when opening a connection
                                    to the server host for the first time. (default 30000)
       --client-idle-timeout int    Idle timeout. Every time a connection is used, its idle
@@ -214,27 +238,33 @@ Aerospike Client Flags:
       --client-login-timeout int   Specifies the login operation timeout for external authentication methods such as LDAP. (default 10000)
 
 Restore Flags:
-  -n, --namespace string   The namespace the restore writes into.
-      --job-id string      Id of the restore job to follow.
-                           The id is logged by 'absctl snapshot-restore start' as job-id.
-      --watch              Watch the progress of the restore.
+  -n, --namespace string     The namespace the restore writes into.
+      --job-id string        Id of the restore job to follow.
+                             The id is logged by 'absctl snapshot-restore start' as job-id.
+      --watch[=true|false]   Watch the progress of the restore.
 
 Secret Agent Flags:
 Options pertaining to the Aerospike Secret Agent.
 See documentation here: https://aerospike.com/docs/tools/secret-agent.
-Both backup and restore commands support getting all the cloud configuration parameters
-from the Aerospike Secret Agent.
-To use a secret as an option, use this format: 'secrets:<resource_name>:<secret_name>'
-Example: absctl snapshot-restore --azure-account-name secret:resource1:azaccount
+The values of these flags can be fetched from the Aerospike Secret Agent:
+--host, --port, --user, --password, --tls-name, --tls-cafile, --tls-capath, --tls-certfile,
+--tls-keyfile, --tls-keyfile-password, --tls-protocols.
+The --tls-* flags among them are used, and their secrets fetched, only with --tls-enable.
+A 'secrets:' value is an error when no Secret Agent is configured with --sa-address.
+To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'
+Example: absctl snapshot-restore progress --password secrets:resource1:password
       --sa-connection-type string   Secret Agent connection type. Supported types: TCP, UNIX. (default "TCP")
       --sa-address string           Secret Agent host for TCP connection or socket file path for UDS connection.
       --sa-port int                 Secret Agent port (only for TCP connection).
-      --sa-timeout int              Secret Agent connection and reading timeout. (default 10000)
+      --sa-timeout int              Secret Agent request timeout in milliseconds. It bounds the whole request,
+                                    from connecting to receiving the response. (default 10000)
       --sa-ca-file string           Path to ca file for encrypted connections.
       --sa-tls-name string          TLS name (SNI) for encrypted connections.
       --sa-cert-file string         Path to a client certificate file for mutual TLS authentication.
+                                    Requires --sa-key-file and --sa-ca-file.
       --sa-key-file string          Path to a client private key file for mutual TLS authentication.
-      --sa-is-base64                Whether Secret Agent responses are Base64 encoded.
+                                    Requires --sa-cert-file and --sa-ca-file.
+      --sa-is-base64[=true|false]   Whether Secret Agent responses are Base64 encoded.
 ```
 
 ## abort
@@ -255,39 +285,39 @@ Usage:
   absctl snapshot-restore abort [flags]
 
 General Flags:
-  -Z, --help               Display help information.
-  -v, --verbose            Enable more detailed logging.
-      --log-level string   Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
-      --log-json           Set output in JSON format for parsing by external tools.
-      --log-file string    Path to log file. If empty, logs will be printed to stderr.
-      --config string      Path to YAML configuration file.
+  -Z, --help[=true|false]       Display help information.
+  -v, --verbose[=true|false]    Enable more detailed logging.
+      --log-level string        Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
+      --log-json[=true|false]   Set output in JSON format for parsing by external tools.
+      --log-file string         Path to log file. If empty, logs will be printed to stderr.
+      --config string           Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
 
 Aerospike Client Flags:
-  -h, --host host[:tls-name][:port][,...]                                                           The Aerospike host. (default 127.0.0.1)
-  -p, --port int                                                                                    The default Aerospike port. (default 3000)
-  -U, --user string                                                                                 The Aerospike user for the connection to the Aerospike cluster.
-  -P, --password "env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"                   The Aerospike password for the connection to the Aerospike
-                                                                                                    cluster.
-      --auth INTERNAL,EXTERNAL,PKI                                                                  The authentication mode used by the Aerospike server. INTERNAL
-                                                                                                    uses standard user/pass. EXTERNAL uses external methods (like LDAP)
-                                                                                                    which are configured on the server. EXTERNAL requires TLS. PKI allows
-                                                                                                    TLS authentication and authorization based on a certificate. No
-                                                                                                    username needs to be configured. (default INTERNAL)
-      --tls-enable                                                                                  Enable TLS authentication with Aerospike. If false, other TLS
-                                                                                                    options are ignored.
-      --tls-name string                                                                             The server TLS context to use to authenticate the connection to
-                                                                                                    Aerospike.
-      --tls-cafile env-b64:<cert>,b64:<cert>,<cert-file-name>                                       The CA used when connecting to Aerospike.
-      --tls-capath <cert-path-name>                                                                 A path containing CAs for connecting to Aerospike.
-      --tls-certfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                     The certificate file for mutual TLS authentication with
-                                                                                                    Aerospike.
-      --tls-keyfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                      The key file used for mutual TLS authentication with Aerospike.
-      --tls-keyfile-password "env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"       The password used to decrypt the key file if encrypted.
-      --tls-protocols "[[+][-]all] [[+][-]TLSv1] [[+][-]TLSv1.1] [[+][-]TLSv1.2] [[+][-]TLSv1.3]"   Set the TLS protocol selection criteria. This format is the same
-                                                                                                    as Apache's SSLProtocol documented at
-                                                                                                    https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol (default +TLSv1.2)
-      --services-alternate                                                                          Determines if the client should use "services-alternate" instead
-                                                                                                    of "services" in info request during cluster tending.
+  -h, --host host[:tls-name][:port][,...]                                                                     The Aerospike host. (default 127.0.0.1)
+  -p, --port int                                                                                              The default Aerospike port. (default 3000)
+  -U, --user string                                                                                           The Aerospike user for the connection to the Aerospike cluster.
+  -P, --password "env:<env-var>,env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"               The Aerospike password for the connection to the Aerospike
+                                                                                                              cluster.
+      --auth INTERNAL,EXTERNAL,PKI                                                                            The authentication mode used by the Aerospike server. INTERNAL
+                                                                                                              uses standard user/pass. EXTERNAL uses external methods (like LDAP)
+                                                                                                              which are configured on the server. EXTERNAL requires TLS. PKI allows
+                                                                                                              TLS authentication and authorization based on a certificate. No
+                                                                                                              username needs to be configured. (default INTERNAL)
+      --tls-enable[=true|false]                                                                               Enable TLS authentication with Aerospike. If false, other TLS
+                                                                                                              options are ignored.
+      --tls-name string                                                                                       The server TLS context to use to authenticate the connection to
+                                                                                                              Aerospike.
+      --tls-cafile env-b64:<cert>,b64:<cert>,<cert-file-name>                                                 The CA used when connecting to Aerospike.
+      --tls-capath <cert-path-name>                                                                           A path containing CAs for connecting to Aerospike.
+      --tls-certfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                               The certificate file for mutual TLS authentication with
+                                                                                                              Aerospike.
+      --tls-keyfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                                The key file used for mutual TLS authentication with Aerospike.
+      --tls-keyfile-password "env:<env-var>,env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"   The password used to decrypt the key file if encrypted.
+      --tls-protocols "[[+][-]all] [[+][-]TLSv1] [[+][-]TLSv1.1] [[+][-]TLSv1.2] [[+][-]TLSv1.3]"             Set the TLS protocol selection criteria. This format is the same
+                                                                                                              as Apache's SSLProtocol documented at
+                                                                                                              https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol (default +TLSv1.2)
+      --services-alternate[=true|false]                                                                       Determines if the client should use "services-alternate" instead
+                                                                                                              of "services" in info request during cluster tending.
       --client-timeout int         Initial host connection timeout duration. The timeout when opening a connection
                                    to the server host for the first time. (default 30000)
       --client-idle-timeout int    Idle timeout. Every time a connection is used, its idle
@@ -304,28 +334,34 @@ Aerospike Client Flags:
       --client-login-timeout int   Specifies the login operation timeout for external authentication methods such as LDAP. (default 10000)
 
 Restore Flags:
-  -n, --namespace string   The namespace the restore is aborted for.
-      --job-id string      Id of the restore job to abort.
-                           The id is logged by 'absctl snapshot-restore start' as job-id.
-      --async              Return as soon as the cluster accepts the abort, without
-                           waiting for the restore to stop.
+  -n, --namespace string     The namespace the restore is aborted for.
+      --job-id string        Id of the restore job to abort.
+                             The id is logged by 'absctl snapshot-restore start' as job-id.
+      --async[=true|false]   Return as soon as the cluster accepts the abort, without
+                             waiting for the restore to stop.
 
 Secret Agent Flags:
 Options pertaining to the Aerospike Secret Agent.
 See documentation here: https://aerospike.com/docs/tools/secret-agent.
-Both backup and restore commands support getting all the cloud configuration parameters
-from the Aerospike Secret Agent.
-To use a secret as an option, use this format: 'secrets:<resource_name>:<secret_name>'
-Example: absctl snapshot-restore --azure-account-name secret:resource1:azaccount
+The values of these flags can be fetched from the Aerospike Secret Agent:
+--host, --port, --user, --password, --tls-name, --tls-cafile, --tls-capath, --tls-certfile,
+--tls-keyfile, --tls-keyfile-password, --tls-protocols.
+The --tls-* flags among them are used, and their secrets fetched, only with --tls-enable.
+A 'secrets:' value is an error when no Secret Agent is configured with --sa-address.
+To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'
+Example: absctl snapshot-restore abort --password secrets:resource1:password
       --sa-connection-type string   Secret Agent connection type. Supported types: TCP, UNIX. (default "TCP")
       --sa-address string           Secret Agent host for TCP connection or socket file path for UDS connection.
       --sa-port int                 Secret Agent port (only for TCP connection).
-      --sa-timeout int              Secret Agent connection and reading timeout. (default 10000)
+      --sa-timeout int              Secret Agent request timeout in milliseconds. It bounds the whole request,
+                                    from connecting to receiving the response. (default 10000)
       --sa-ca-file string           Path to ca file for encrypted connections.
       --sa-tls-name string          TLS name (SNI) for encrypted connections.
       --sa-cert-file string         Path to a client certificate file for mutual TLS authentication.
+                                    Requires --sa-key-file and --sa-ca-file.
       --sa-key-file string          Path to a client private key file for mutual TLS authentication.
-      --sa-is-base64                Whether Secret Agent responses are Base64 encoded.
+                                    Requires --sa-cert-file and --sa-ca-file.
+      --sa-is-base64[=true|false]   Whether Secret Agent responses are Base64 encoded.
 ```
 
 ## open
@@ -348,39 +384,39 @@ Usage:
   absctl snapshot-restore open [flags]
 
 General Flags:
-  -Z, --help               Display help information.
-  -v, --verbose            Enable more detailed logging.
-      --log-level string   Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
-      --log-json           Set output in JSON format for parsing by external tools.
-      --log-file string    Path to log file. If empty, logs will be printed to stderr.
-      --config string      Path to YAML configuration file.
+  -Z, --help[=true|false]       Display help information.
+  -v, --verbose[=true|false]    Enable more detailed logging.
+      --log-level string        Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
+      --log-json[=true|false]   Set output in JSON format for parsing by external tools.
+      --log-file string         Path to log file. If empty, logs will be printed to stderr.
+      --config string           Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
 
 Aerospike Client Flags:
-  -h, --host host[:tls-name][:port][,...]                                                           The Aerospike host. (default 127.0.0.1)
-  -p, --port int                                                                                    The default Aerospike port. (default 3000)
-  -U, --user string                                                                                 The Aerospike user for the connection to the Aerospike cluster.
-  -P, --password "env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"                   The Aerospike password for the connection to the Aerospike
-                                                                                                    cluster.
-      --auth INTERNAL,EXTERNAL,PKI                                                                  The authentication mode used by the Aerospike server. INTERNAL
-                                                                                                    uses standard user/pass. EXTERNAL uses external methods (like LDAP)
-                                                                                                    which are configured on the server. EXTERNAL requires TLS. PKI allows
-                                                                                                    TLS authentication and authorization based on a certificate. No
-                                                                                                    username needs to be configured. (default INTERNAL)
-      --tls-enable                                                                                  Enable TLS authentication with Aerospike. If false, other TLS
-                                                                                                    options are ignored.
-      --tls-name string                                                                             The server TLS context to use to authenticate the connection to
-                                                                                                    Aerospike.
-      --tls-cafile env-b64:<cert>,b64:<cert>,<cert-file-name>                                       The CA used when connecting to Aerospike.
-      --tls-capath <cert-path-name>                                                                 A path containing CAs for connecting to Aerospike.
-      --tls-certfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                     The certificate file for mutual TLS authentication with
-                                                                                                    Aerospike.
-      --tls-keyfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                      The key file used for mutual TLS authentication with Aerospike.
-      --tls-keyfile-password "env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"       The password used to decrypt the key file if encrypted.
-      --tls-protocols "[[+][-]all] [[+][-]TLSv1] [[+][-]TLSv1.1] [[+][-]TLSv1.2] [[+][-]TLSv1.3]"   Set the TLS protocol selection criteria. This format is the same
-                                                                                                    as Apache's SSLProtocol documented at
-                                                                                                    https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol (default +TLSv1.2)
-      --services-alternate                                                                          Determines if the client should use "services-alternate" instead
-                                                                                                    of "services" in info request during cluster tending.
+  -h, --host host[:tls-name][:port][,...]                                                                     The Aerospike host. (default 127.0.0.1)
+  -p, --port int                                                                                              The default Aerospike port. (default 3000)
+  -U, --user string                                                                                           The Aerospike user for the connection to the Aerospike cluster.
+  -P, --password "env:<env-var>,env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"               The Aerospike password for the connection to the Aerospike
+                                                                                                              cluster.
+      --auth INTERNAL,EXTERNAL,PKI                                                                            The authentication mode used by the Aerospike server. INTERNAL
+                                                                                                              uses standard user/pass. EXTERNAL uses external methods (like LDAP)
+                                                                                                              which are configured on the server. EXTERNAL requires TLS. PKI allows
+                                                                                                              TLS authentication and authorization based on a certificate. No
+                                                                                                              username needs to be configured. (default INTERNAL)
+      --tls-enable[=true|false]                                                                               Enable TLS authentication with Aerospike. If false, other TLS
+                                                                                                              options are ignored.
+      --tls-name string                                                                                       The server TLS context to use to authenticate the connection to
+                                                                                                              Aerospike.
+      --tls-cafile env-b64:<cert>,b64:<cert>,<cert-file-name>                                                 The CA used when connecting to Aerospike.
+      --tls-capath <cert-path-name>                                                                           A path containing CAs for connecting to Aerospike.
+      --tls-certfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                               The certificate file for mutual TLS authentication with
+                                                                                                              Aerospike.
+      --tls-keyfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                                The key file used for mutual TLS authentication with Aerospike.
+      --tls-keyfile-password "env:<env-var>,env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"   The password used to decrypt the key file if encrypted.
+      --tls-protocols "[[+][-]all] [[+][-]TLSv1] [[+][-]TLSv1.1] [[+][-]TLSv1.2] [[+][-]TLSv1.3]"             Set the TLS protocol selection criteria. This format is the same
+                                                                                                              as Apache's SSLProtocol documented at
+                                                                                                              https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol (default +TLSv1.2)
+      --services-alternate[=true|false]                                                                       Determines if the client should use "services-alternate" instead
+                                                                                                              of "services" in info request during cluster tending.
       --client-timeout int         Initial host connection timeout duration. The timeout when opening a connection
                                    to the server host for the first time. (default 30000)
       --client-idle-timeout int    Idle timeout. Every time a connection is used, its idle
@@ -397,32 +433,38 @@ Aerospike Client Flags:
       --client-login-timeout int   Specifies the login operation timeout for external authentication methods such as LDAP. (default 10000)
 
 Restore Flags:
-  -n, --namespace string   The namespace to release.
-      --job-id string      Optional id of the failed or aborted cold restore job that holds the namespace.
-                           With it the command checks the job before the release and waits until the
-                           namespace opens to clients; without it the command returns as soon as the
-                           cluster accepts the request.
-                           The id is logged by 'absctl snapshot-restore start' as job-id.
-      --async              Return as soon as the cluster accepts the request, without
-                           waiting for the namespace to be released. Applies with --job-id only,
-                           which is still checked before the release.
+  -n, --namespace string     The namespace to release.
+      --job-id string        Optional id of the failed or aborted cold restore job that holds the namespace.
+                             With it the command checks the job before the release and waits until the
+                             namespace opens to clients; without it the command returns as soon as the
+                             cluster accepts the request.
+                             The id is logged by 'absctl snapshot-restore start' as job-id.
+      --async[=true|false]   Return as soon as the cluster accepts the request, without
+                             waiting for the namespace to be released. Applies with --job-id only,
+                             which is still checked before the release.
 
 Secret Agent Flags:
 Options pertaining to the Aerospike Secret Agent.
 See documentation here: https://aerospike.com/docs/tools/secret-agent.
-Both backup and restore commands support getting all the cloud configuration parameters
-from the Aerospike Secret Agent.
-To use a secret as an option, use this format: 'secrets:<resource_name>:<secret_name>'
-Example: absctl snapshot-restore --azure-account-name secret:resource1:azaccount
+The values of these flags can be fetched from the Aerospike Secret Agent:
+--host, --port, --user, --password, --tls-name, --tls-cafile, --tls-capath, --tls-certfile,
+--tls-keyfile, --tls-keyfile-password, --tls-protocols.
+The --tls-* flags among them are used, and their secrets fetched, only with --tls-enable.
+A 'secrets:' value is an error when no Secret Agent is configured with --sa-address.
+To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'
+Example: absctl snapshot-restore open --password secrets:resource1:password
       --sa-connection-type string   Secret Agent connection type. Supported types: TCP, UNIX. (default "TCP")
       --sa-address string           Secret Agent host for TCP connection or socket file path for UDS connection.
       --sa-port int                 Secret Agent port (only for TCP connection).
-      --sa-timeout int              Secret Agent connection and reading timeout. (default 10000)
+      --sa-timeout int              Secret Agent request timeout in milliseconds. It bounds the whole request,
+                                    from connecting to receiving the response. (default 10000)
       --sa-ca-file string           Path to ca file for encrypted connections.
       --sa-tls-name string          TLS name (SNI) for encrypted connections.
       --sa-cert-file string         Path to a client certificate file for mutual TLS authentication.
+                                    Requires --sa-key-file and --sa-ca-file.
       --sa-key-file string          Path to a client private key file for mutual TLS authentication.
-      --sa-is-base64                Whether Secret Agent responses are Base64 encoded.
+                                    Requires --sa-cert-file and --sa-ca-file.
+      --sa-is-base64[=true|false]   Whether Secret Agent responses are Base64 encoded.
 ```
 
 ## clear-storage
@@ -442,39 +484,39 @@ Usage:
   absctl snapshot-restore clear-storage [flags]
 
 General Flags:
-  -Z, --help               Display help information.
-  -v, --verbose            Enable more detailed logging.
-      --log-level string   Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
-      --log-json           Set output in JSON format for parsing by external tools.
-      --log-file string    Path to log file. If empty, logs will be printed to stderr.
-      --config string      Path to YAML configuration file.
+  -Z, --help[=true|false]       Display help information.
+  -v, --verbose[=true|false]    Enable more detailed logging.
+      --log-level string        Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
+      --log-json[=true|false]   Set output in JSON format for parsing by external tools.
+      --log-file string         Path to log file. If empty, logs will be printed to stderr.
+      --config string           Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
 
 Aerospike Client Flags:
-  -h, --host host[:tls-name][:port][,...]                                                           The Aerospike host. (default 127.0.0.1)
-  -p, --port int                                                                                    The default Aerospike port. (default 3000)
-  -U, --user string                                                                                 The Aerospike user for the connection to the Aerospike cluster.
-  -P, --password "env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"                   The Aerospike password for the connection to the Aerospike
-                                                                                                    cluster.
-      --auth INTERNAL,EXTERNAL,PKI                                                                  The authentication mode used by the Aerospike server. INTERNAL
-                                                                                                    uses standard user/pass. EXTERNAL uses external methods (like LDAP)
-                                                                                                    which are configured on the server. EXTERNAL requires TLS. PKI allows
-                                                                                                    TLS authentication and authorization based on a certificate. No
-                                                                                                    username needs to be configured. (default INTERNAL)
-      --tls-enable                                                                                  Enable TLS authentication with Aerospike. If false, other TLS
-                                                                                                    options are ignored.
-      --tls-name string                                                                             The server TLS context to use to authenticate the connection to
-                                                                                                    Aerospike.
-      --tls-cafile env-b64:<cert>,b64:<cert>,<cert-file-name>                                       The CA used when connecting to Aerospike.
-      --tls-capath <cert-path-name>                                                                 A path containing CAs for connecting to Aerospike.
-      --tls-certfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                     The certificate file for mutual TLS authentication with
-                                                                                                    Aerospike.
-      --tls-keyfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                      The key file used for mutual TLS authentication with Aerospike.
-      --tls-keyfile-password "env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"       The password used to decrypt the key file if encrypted.
-      --tls-protocols "[[+][-]all] [[+][-]TLSv1] [[+][-]TLSv1.1] [[+][-]TLSv1.2] [[+][-]TLSv1.3]"   Set the TLS protocol selection criteria. This format is the same
-                                                                                                    as Apache's SSLProtocol documented at
-                                                                                                    https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol (default +TLSv1.2)
-      --services-alternate                                                                          Determines if the client should use "services-alternate" instead
-                                                                                                    of "services" in info request during cluster tending.
+  -h, --host host[:tls-name][:port][,...]                                                                     The Aerospike host. (default 127.0.0.1)
+  -p, --port int                                                                                              The default Aerospike port. (default 3000)
+  -U, --user string                                                                                           The Aerospike user for the connection to the Aerospike cluster.
+  -P, --password "env:<env-var>,env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"               The Aerospike password for the connection to the Aerospike
+                                                                                                              cluster.
+      --auth INTERNAL,EXTERNAL,PKI                                                                            The authentication mode used by the Aerospike server. INTERNAL
+                                                                                                              uses standard user/pass. EXTERNAL uses external methods (like LDAP)
+                                                                                                              which are configured on the server. EXTERNAL requires TLS. PKI allows
+                                                                                                              TLS authentication and authorization based on a certificate. No
+                                                                                                              username needs to be configured. (default INTERNAL)
+      --tls-enable[=true|false]                                                                               Enable TLS authentication with Aerospike. If false, other TLS
+                                                                                                              options are ignored.
+      --tls-name string                                                                                       The server TLS context to use to authenticate the connection to
+                                                                                                              Aerospike.
+      --tls-cafile env-b64:<cert>,b64:<cert>,<cert-file-name>                                                 The CA used when connecting to Aerospike.
+      --tls-capath <cert-path-name>                                                                           A path containing CAs for connecting to Aerospike.
+      --tls-certfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                               The certificate file for mutual TLS authentication with
+                                                                                                              Aerospike.
+      --tls-keyfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                                The key file used for mutual TLS authentication with Aerospike.
+      --tls-keyfile-password "env:<env-var>,env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"   The password used to decrypt the key file if encrypted.
+      --tls-protocols "[[+][-]all] [[+][-]TLSv1] [[+][-]TLSv1.1] [[+][-]TLSv1.2] [[+][-]TLSv1.3]"             Set the TLS protocol selection criteria. This format is the same
+                                                                                                              as Apache's SSLProtocol documented at
+                                                                                                              https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol (default +TLSv1.2)
+      --services-alternate[=true|false]                                                                       Determines if the client should use "services-alternate" instead
+                                                                                                              of "services" in info request during cluster tending.
       --client-timeout int         Initial host connection timeout duration. The timeout when opening a connection
                                    to the server host for the first time. (default 30000)
       --client-idle-timeout int    Idle timeout. Every time a connection is used, its idle
@@ -491,35 +533,41 @@ Aerospike Client Flags:
       --client-login-timeout int   Specifies the login operation timeout for external authentication methods such as LDAP. (default 10000)
 
 Restore Flags:
-  -n, --namespace string   The namespace to clear.
-      --job-id string      Id of the cold restore job that waits for the namespace storage to be cleared.
-                           The id is logged by 'absctl snapshot-restore start' as job-id.
-      --async              Return as soon as the nodes accept the clear, without waiting
-                           for the namespace to become ready for the restore.
+  -n, --namespace string     The namespace to clear.
+      --job-id string        Id of the cold restore job that waits for the namespace storage to be cleared.
+                             The id is logged by 'absctl snapshot-restore start' as job-id.
+      --async[=true|false]   Return as soon as the nodes accept the clear, without waiting
+                             for the namespace to become ready for the restore.
 
 Secret Agent Flags:
 Options pertaining to the Aerospike Secret Agent.
 See documentation here: https://aerospike.com/docs/tools/secret-agent.
-Both backup and restore commands support getting all the cloud configuration parameters
-from the Aerospike Secret Agent.
-To use a secret as an option, use this format: 'secrets:<resource_name>:<secret_name>'
-Example: absctl snapshot-restore --azure-account-name secret:resource1:azaccount
+The values of these flags can be fetched from the Aerospike Secret Agent:
+--host, --port, --user, --password, --tls-name, --tls-cafile, --tls-capath, --tls-certfile,
+--tls-keyfile, --tls-keyfile-password, --tls-protocols.
+The --tls-* flags among them are used, and their secrets fetched, only with --tls-enable.
+A 'secrets:' value is an error when no Secret Agent is configured with --sa-address.
+To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'
+Example: absctl snapshot-restore clear-storage --password secrets:resource1:password
       --sa-connection-type string   Secret Agent connection type. Supported types: TCP, UNIX. (default "TCP")
       --sa-address string           Secret Agent host for TCP connection or socket file path for UDS connection.
       --sa-port int                 Secret Agent port (only for TCP connection).
-      --sa-timeout int              Secret Agent connection and reading timeout. (default 10000)
+      --sa-timeout int              Secret Agent request timeout in milliseconds. It bounds the whole request,
+                                    from connecting to receiving the response. (default 10000)
       --sa-ca-file string           Path to ca file for encrypted connections.
       --sa-tls-name string          TLS name (SNI) for encrypted connections.
       --sa-cert-file string         Path to a client certificate file for mutual TLS authentication.
+                                    Requires --sa-key-file and --sa-ca-file.
       --sa-key-file string          Path to a client private key file for mutual TLS authentication.
-      --sa-is-base64                Whether Secret Agent responses are Base64 encoded.
+                                    Requires --sa-cert-file and --sa-ca-file.
+      --sa-is-base64[=true|false]   Whether Secret Agent responses are Base64 encoded.
 ```
 
 ## Configuration file schema with example values
 
 A single file describes the whole `absctl snapshot-restore` command tree. Pass it to any subcommand with `--config`:
 only the section named after that subcommand is read, the others are ignored.
-When `--config` is set it is the single source of truth — all other flags are ignored.
+The file is the single source of truth: no other flags are allowed with `--config`, except `--version`, `--help`.
 
 ```bash
 absctl snapshot-restore start --config cfg.yaml
@@ -577,7 +625,7 @@ cluster:
     # Set the TLS protocol selection criteria. This format is the same
     # as Apache's SSLProtocol documented at
     # https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol
-    protocols: +TLSv1.2
+    protocols: +TLSv1.2 +TLSv1.3
     # The CA used when connecting to Aerospike.
     cafile: ""
     # A path containing CAs for connecting to Aerospike.
@@ -630,27 +678,33 @@ restore:
   # namespace to clients, empties it and hydrates its partitions from
   # strict backups only. fuzzy writes the records into the live namespace,
   # from a single fuzzy backup, or from one or more strict backups.
-  # The value is case-insensitive. If empty, the server default is used,
-  # which is strict.
+  # The value is case-insensitive. Required.
   # The flags below apply to one policy only: hydrate-replica to strict,
   # the others to fuzzy. A flag that is not set is not sent, and the server
   # applies its default, which is the default shown.
-  policy: ""
+  policy: strict
   # Restore all replicas. If false, only the master is restored and
   # the other replicas are filled by migrations.
+  # Server default: true.
   hydrate-replica: null
   # Maximum number of concurrent writes, up to 100000.
+  # Server default: 200.
   max-inflight: null
   # Base delay before a retry (in ms). 0 retries without a delay.
+  # Server default: 1000.
   retry-base-interval: null
   # Backoff multiplier of the retry delay. Must be at least 1.0.
+  # Server default: 1.
   retry-multiplier: null
   # Number of retries per record after its first failed write.
   # 0 disables retries.
+  # Server default: 5.
   retry-max-attempts: null
   # Continue the restore on errors of individual records.
+  # Server default: false.
   ignore-record-error: null
   # Create secondary indexes and UDFs after the records instead of before.
+  # Server default: false.
   apply-metadata-last: null
 progress:
   # The namespace the restore writes into.
@@ -698,13 +752,16 @@ secret-agent:
   address: ""
   # Secret Agent port (only for TCP connection).
   port: 0
-  # Secret Agent connection and reading timeout.
+  # Secret Agent request timeout in milliseconds. It bounds the whole request,
+  # from connecting to receiving the response.
   timeout: 10000
   # Path to ca file for encrypted connections.
   ca-file: ""
   # Path to a client certificate file for mutual TLS authentication.
+  # Requires sa-key-file and sa-ca-file.
   cert-file: ""
   # Path to a client private key file for mutual TLS authentication.
+  # Requires sa-cert-file and sa-ca-file.
   key-file: ""
   # TLS name (SNI) for encrypted connections.
   tls-name: ""

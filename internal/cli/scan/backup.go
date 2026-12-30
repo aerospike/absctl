@@ -16,6 +16,7 @@ package scan
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
@@ -24,6 +25,7 @@ import (
 	"github.com/aerospike/absctl/internal/backup"
 	"github.com/aerospike/absctl/internal/config"
 	"github.com/aerospike/absctl/internal/flags"
+	"github.com/aerospike/absctl/internal/models"
 	"github.com/aerospike/absctl/internal/subcmd"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -69,11 +71,11 @@ func (r *backupRunner) FlagSets() []*pflag.FlagSet {
 }
 
 func (r *backupRunner) PostRegistration(cmd *cobra.Command) {
-	if err := cmd.Flags().MarkDeprecated("nice", "use --bandwidth instead"); err != nil {
+	if err := cmd.Flags().MarkDeprecated(flags.FlagNice, "use --bandwidth instead"); err != nil {
 		log.Fatal(err)
 	}
 
-	cmd.Flags().Lookup("nice").Hidden = false
+	cmd.Flags().Lookup(flags.FlagNice).Hidden = false
 }
 
 func (r *backupRunner) SetHelpUsage(cmd *cobra.Command, shared *subcmd.SharedFlagSets) {
@@ -134,15 +136,19 @@ func (r *backupRunner) RunService(ctx context.Context, cfg subcmd.ServiceConfig,
 	}
 
 	svc, err := backup.NewService(ctx, backupCfg, logger)
-	if err != nil {
+
+	switch {
+	case errors.Is(err, models.ErrArtifactsRemoved):
+		// --remove-artifacts was requested: the target was cleaned during
+		// initialization, and there is nothing to run.
+		logger.Info("backup artifacts removed")
+
+		return nil
+	case err != nil:
 		return fmt.Errorf("backup initialization failed: %w", err)
 	}
 
-	// A nil service means --remove-artifacts was requested:
-	// the target was cleaned during initialization, nothing to run.
-	if svc == nil {
-		return nil
-	}
+	defer svc.Close()
 
 	if err = svc.Run(ctx); err != nil {
 		return fmt.Errorf("backup failed: %w", err)
@@ -193,7 +199,11 @@ func newBackupHelpFunction(
 		encryptionFlagSet.PrintDefaults()
 
 		// Print section: Secret Agent Flags
-		fmt.Println(flags.SectionTextSecretAgentBackup)
+		fmt.Println(flags.SecretAgentSection{
+			Command: UseBackup,
+			Listed:  []*pflag.FlagSet{aerospikeFlagSet, encryptionFlagSet},
+			Storage: []*pflag.FlagSet{awsFlagSet, gcpFlagSet, azureFlagSet},
+		}.Text())
 		secretAgentFlagSet.PrintDefaults()
 
 		// Print section: Local Flags
@@ -201,15 +211,15 @@ func newBackupHelpFunction(
 		localFlagSet.PrintDefaults()
 
 		// Print section: AWS Flags
-		fmt.Println(flags.SectionTextAWS)
+		fmt.Println(flags.WithSecretFlags(flags.SectionTextAWS, awsFlagSet))
 		awsFlagSet.PrintDefaults()
 
 		// Print section: GCP Flags
-		fmt.Println(flags.SectionTextGCP)
+		fmt.Println(flags.WithSecretFlags(flags.SectionTextGCP, gcpFlagSet))
 		gcpFlagSet.PrintDefaults()
 
 		// Print section: Azure Flags
-		fmt.Println(flags.SectionTextAzure)
+		fmt.Println(flags.WithSecretFlags(flags.SectionTextAzure, azureFlagSet))
 		azureFlagSet.PrintDefaults()
 	}
 }

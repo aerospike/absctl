@@ -38,7 +38,13 @@ type backupLister interface {
 }
 
 // ListBackups lists all backups from the configured storage.
+//
+// It requires the List section of the backup configuration.
 func (s *Service) ListBackups(ctx context.Context) error {
+	if s.backupCfg == nil || s.backupCfg.List == nil {
+		return fmt.Errorf("failed to list backups: %w", errCommandConfig)
+	}
+
 	client, err := storage.NewS3Client(ctx, s.backupCfg.AwsS3)
 	if err != nil {
 		return fmt.Errorf("failed to create s3 client: %w", err)

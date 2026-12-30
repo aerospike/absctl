@@ -79,154 +79,6 @@ func TestCluster_ToAerospikeConfig(t *testing.T) {
 	})
 }
 
-func TestCluster_applySeeds(t *testing.T) {
-	t.Run("nil seeds - no error", func(t *testing.T) {
-		c := &Cluster{Seeds: nil}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		assert.NoError(t, err)
-	})
-
-	t.Run("empty seeds slice - no error", func(t *testing.T) {
-		c := &Cluster{Seeds: []ClusterSeed{}}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		assert.NoError(t, err)
-	})
-
-	t.Run("single seed with host only", func(t *testing.T) {
-		c := &Cluster{
-			Seeds: []ClusterSeed{
-				{Host: new("192.168.1.1")},
-			},
-		}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		require.NoError(t, err)
-
-		assert.NotEmpty(t, f.Seeds)
-	})
-
-	t.Run("single seed with host and port", func(t *testing.T) {
-		c := &Cluster{
-			Seeds: []ClusterSeed{
-				{
-					Host: new("192.168.1.1"),
-					Port: new(3000),
-				},
-			},
-		}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		require.NoError(t, err)
-		assert.NotEmpty(t, f.Seeds)
-	})
-
-	t.Run("single seed with host, port and tls name", func(t *testing.T) {
-		c := &Cluster{
-			Seeds: []ClusterSeed{
-				{
-					Host:    new("192.168.1.1"),
-					Port:    new(3000),
-					TLSName: new("tls-name"),
-				},
-			},
-		}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		require.NoError(t, err)
-		assert.NotEmpty(t, f.Seeds)
-	})
-
-	t.Run("multiple seeds", func(t *testing.T) {
-		c := &Cluster{
-			Seeds: []ClusterSeed{
-				{
-					Host: new("192.168.1.1"),
-					Port: new(3000),
-				},
-				{
-					Host: new("192.168.1.2"),
-					Port: new(3001),
-				},
-				{
-					Host:    new("192.168.1.3"),
-					Port:    new(3002),
-					TLSName: new("tls-name"),
-				},
-			},
-		}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		require.NoError(t, err)
-		assert.NotEmpty(t, f.Seeds)
-	})
-
-	t.Run("seed with empty tls name is ignored", func(t *testing.T) {
-		c := &Cluster{
-			Seeds: []ClusterSeed{
-				{
-					Host:    new("192.168.1.1"),
-					Port:    new(3000),
-					TLSName: new(""),
-				},
-			},
-		}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		require.NoError(t, err)
-		assert.NotEmpty(t, f.Seeds)
-	})
-
-	t.Run("seed with port 0 is ignored", func(t *testing.T) {
-		c := &Cluster{
-			Seeds: []ClusterSeed{
-				{
-					Host: new("192.168.1.1"),
-					Port: new(0),
-				},
-			},
-		}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		require.NoError(t, err)
-		assert.NotEmpty(t, f.Seeds)
-	})
-
-	t.Run("seed with nil values uses defaults", func(t *testing.T) {
-		c := &Cluster{
-			Seeds: []ClusterSeed{
-				{
-					Host:    nil,
-					Port:    nil,
-					TLSName: nil,
-				},
-			},
-		}
-		var f flags.AerospikeFlags
-
-		err := c.applySeeds(&f)
-
-		assert.NoError(t, err)
-	})
-}
-
 func TestCluster_applyAuthAndUser(t *testing.T) {
 	t.Run("no auth fields - no error", func(t *testing.T) {
 		c := &Cluster{}
@@ -325,6 +177,18 @@ func TestCluster_applyAuthAndUser(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to set auth mode")
 	})
 
+	t.Run("external insecure auth mode returns error", func(t *testing.T) {
+		c := &Cluster{
+			Auth: new("external_insecure"),
+		}
+		var f flags.AerospikeFlags
+
+		err := c.applyAuthAndUser(&f)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to set auth mode: unrecognized auth mode")
+	})
+
 	t.Run("nil values are handled", func(t *testing.T) {
 		c := &Cluster{
 			User:     nil,
@@ -388,4 +252,73 @@ func TestCluster_ToModelClientPolicy(t *testing.T) {
 		assert.Equal(t, int64(0), policy.IdleTimeout)
 		assert.Equal(t, int64(0), policy.LoginTimeout)
 	})
+}
+
+// TestCluster_TLSEnableAloneUsesTLS pins that enable: true without any other TLS
+// setting gives the Aerospike client a TLS configuration, verified against the
+// system roots, instead of a nil one, which means plaintext. It tests the behavior
+// of tools-common-go (fixed in v0.5.1), not a check of absctl: it guards against a
+// regression when that dependency is upgraded.
+func TestCluster_TLSEnableAloneUsesTLS(t *testing.T) {
+	t.Parallel()
+
+	c := &Cluster{TLS: &ClusterTLS{Enable: new(true)}}
+
+	cfg, err := c.ToAerospikeConfig()
+	require.NoError(t, err)
+
+	policy, err := cfg.NewClientPolicy()
+	require.NoError(t, err)
+	require.NotNil(t, policy.TlsConfig)
+	assert.False(t, policy.TlsConfig.InsecureSkipVerify)
+}
+
+// TestDefaultTLSProtocols_MatchesFlagDefault checks that the documented default of
+// cluster.tls.protocols allows the same protocol versions as the --tls-protocols
+// default, so the two cannot drift apart.
+func TestDefaultTLSProtocols_MatchesFlagDefault(t *testing.T) {
+	t.Parallel()
+
+	tls := defaultClusterTLS()
+	require.NotNil(t, tls.Protocols)
+	require.Equal(t, defaultTLSProtocols, *tls.Protocols)
+
+	var got flags.TLSProtocolsFlag
+	require.NoError(t, got.Set(defaultTLSProtocols))
+
+	assert.Equal(t, flags.NewDefaultAerospikeFlags().TLSProtocols, got)
+}
+
+// TestCluster_ToAerospikeConfig_DefaultTLSProtocols checks that TLS with the default,
+// empty or unset protocols allows the same protocol versions as the --tls-protocols
+// default. Unset protocols occur only in a Cluster built in code: the decoder fills
+// an absent or null value with the default.
+func TestCluster_ToAerospikeConfig_DefaultTLSProtocols(t *testing.T) {
+	t.Parallel()
+
+	want := flags.NewDefaultTLSProtocolsFlag()
+
+	tests := []struct {
+		name          string
+		giveProtocols *string
+	}{
+		{name: "default protocols", giveProtocols: new(defaultTLSProtocols)},
+		{name: "nil protocols"},
+		{name: "empty protocols", giveProtocols: new("")},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := &Cluster{TLS: &ClusterTLS{Enable: new(true), Protocols: tt.giveProtocols}}
+
+			cfg, err := c.ToAerospikeConfig()
+			require.NoError(t, err)
+			require.NotNil(t, cfg.TLS)
+
+			assert.Equal(t, want.Min, cfg.TLS.TLSProtocolsMinVersion)
+			assert.Equal(t, want.Max, cfg.TLS.TLSProtocolsMaxVersion)
+		})
+	}
 }

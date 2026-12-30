@@ -41,8 +41,6 @@ const (
 	// serverCmdUnsafeChars split an info command: ";" separates its parameters and a
 	// newline ends it, so no value may contain either. backup-go refuses them too.
 	serverCmdUnsafeChars = ";\n"
-	// serverNameListSeparator separates the names of a set or bin list.
-	serverNameListSeparator = ","
 	// mrtMonitorSet is the set of the multi-record transaction monitor records, which a
 	// backup must not name.
 	mrtMonitorSet = "<ERO~MRT"
@@ -103,26 +101,23 @@ func validateServerLen(name, value string, maxLen int) error {
 	return nil
 }
 
-// validateServerNameList checks a comma separated list of set or bin names, when it is
-// set: the whole list as UTF-8 text of at most maxLen bytes, and every name between 1
-// and maxNameLen bytes long and named once.
+// validateServerNameList checks a comma-separated list of set or bin names, when it is
+// set: no empty name, the list the server is sent (see JoinList) as UTF-8 text of at
+// most maxLen bytes, and every name at most maxNameLen bytes long and named once.
 func validateServerNameList(name, list string, maxLen, maxNameLen int) error {
-	if list == "" {
-		return nil
-	}
-
-	if err := validateServerUTF8(name, list, maxLen); err != nil {
+	names, err := ParseList(name, list)
+	if err != nil || names == nil {
 		return err
 	}
 
-	names := strings.Split(list, serverNameListSeparator)
+	if err := validateServerUTF8(name, JoinList(list), maxLen); err != nil {
+		return err
+	}
+
 	seen := make(map[string]struct{}, len(names))
 
 	for _, n := range names {
-		switch {
-		case n == "":
-			return fmt.Errorf("%s must not contain an empty entry", name)
-		case len(n) > maxNameLen:
+		if len(n) > maxNameLen {
 			return fmt.Errorf("%s entry %q exceeds the maximum length of %d bytes",
 				name, n, maxNameLen)
 		}

@@ -103,7 +103,6 @@ linters:
       - path: (.+)test\.go
         text: 'G404: Use of weak random number generator'
     paths:
-      - main
       - third_party$
       - builtin$
       - examples$
@@ -115,7 +114,6 @@ formatters:
   exclusions:
     generated: lax
     paths:
-      - main
       - third_party$
       - builtin$
       - examples$

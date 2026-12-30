@@ -15,13 +15,17 @@
 package scan
 
 import (
-	"io"
+	"bytes"
+	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
+	"github.com/aerospike/absctl/internal/config"
 	"github.com/aerospike/absctl/internal/flags"
+	"github.com/aerospike/absctl/internal/models"
+	"github.com/aerospike/absctl/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -32,34 +36,6 @@ const (
 	testBuildTime   = "2026-01-01T00:00:00Z"
 	expectedNiceMsg = "use --bandwidth instead"
 )
-
-// captureStdoutMu serializes tests that swap os.Stdout to avoid races between
-// parallel tests in the same package.
-var captureStdoutMu sync.Mutex
-
-// captureStdout redirects os.Stdout for the duration of fn and returns what was written.
-func captureStdout(t *testing.T, fn func()) string {
-	t.Helper()
-
-	captureStdoutMu.Lock()
-	defer captureStdoutMu.Unlock()
-
-	r, w, err := os.Pipe()
-	require.NoError(t, err)
-
-	orig := os.Stdout
-	os.Stdout = w
-
-	fn()
-
-	require.NoError(t, w.Close())
-	os.Stdout = orig
-
-	out, err := io.ReadAll(r)
-	require.NoError(t, err)
-
-	return string(out)
-}
 
 func TestNewBackupCmd_Structure(t *testing.T) {
 	t.Parallel()
@@ -131,9 +107,9 @@ func TestNewBackupCmd_RunnerImplementsRunner(t *testing.T) {
 	}
 }
 
+// TestNewBackupHelpFunction_Output is not parallel: it captures the process-wide
+// standard streams, which testutil.CaptureOutput does not allow in a parallel test.
 func TestNewBackupHelpFunction_Output(t *testing.T) {
-	t.Parallel()
-
 	rootFlags := flags.NewRoot()
 	_, shared := NewExportCmd(rootFlags, testAppVersion, testCommitHash, testBuildTime)
 
@@ -145,7 +121,36 @@ func TestNewBackupHelpFunction_Output(t *testing.T) {
 		appFS, appFS, appFS, appFS,
 	)
 
-	out := captureStdout(t, helpFn)
+	out, _ := testutil.CaptureOutput(t, helpFn)
 	assert.Contains(t, out, textWelcomeMessageBackup)
 	assert.Contains(t, out, strings.Repeat("-", len(textWelcomeMessageBackup)))
+}
+
+// TestBackupRunner_RunServiceRemoveArtifacts makes sure a --remove-artifacts run that
+// cleaned the target ends the command as a success.
+func TestBackupRunner_RunServiceRemoveArtifacts(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	artifact := filepath.Join(dir, "data.asb")
+	require.NoError(t, os.WriteFile(artifact, nil, 0o600))
+
+	cfg := &config.BackupServiceConfig{
+		App:         &models.App{},
+		Compression: &models.Compression{},
+		Local:       &models.Local{},
+		Backup: &models.Backup{
+			Directory:       dir,
+			Namespace:       "test",
+			Parallel:        1,
+			RemoveArtifacts: true,
+		},
+	}
+
+	var logs bytes.Buffer
+
+	err := (&backupRunner{}).RunService(t.Context(), cfg, slog.New(slog.NewTextHandler(&logs, nil)))
+	require.NoError(t, err)
+	assert.NoFileExists(t, artifact)
+	assert.Contains(t, logs.String(), "backup artifacts removed")
 }

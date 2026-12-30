@@ -166,6 +166,17 @@ func TestNewS3Reader(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, reader)
 	assert.Equal(t, testS3Type, reader.GetType())
+
+	// With object storage, the standard stream placeholder names an object.
+	reader, err = NewReader(
+		ctx,
+		params,
+		"", config.StdPlaceholder, "", "", 0,
+		false,
+		logger,
+	)
+	require.NoError(t, err)
+	assert.Equal(t, testS3Type, reader.GetType())
 }
 
 func createTmpFileS3(ctx context.Context, client *s3.Client, dir, fileName string) error {
@@ -201,7 +212,7 @@ func TestNewGcpReader(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	client, err := newGcpClient(ctx, params.GcpStorage)
+	client, _, err := newGcpClient(ctx, params.GcpStorage)
 	require.NoError(t, err)
 	err = createTmpFileGcp(ctx, client, dir, testFileNameASB)
 	require.NoError(t, err)
@@ -237,6 +248,17 @@ func TestNewGcpReader(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.NotNil(t, reader)
+	assert.Equal(t, testGcpType, reader.GetType())
+
+	// With object storage, the standard stream placeholder names an object.
+	reader, err = NewReader(
+		ctx,
+		params,
+		"", config.StdPlaceholder, "", "", 0,
+		false,
+		logger,
+	)
+	require.NoError(t, err)
 	assert.Equal(t, testGcpType, reader.GetType())
 }
 
@@ -279,7 +301,7 @@ func TestNewAzureReader(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	client, err := newAzureClient(params.AzureBlob)
+	client, _, err := newAzureClient(params.AzureBlob)
 	require.NoError(t, err)
 	err = createTmpFileAzure(ctx, client, dir, testFileNameASB)
 	require.NoError(t, err)
@@ -318,6 +340,17 @@ func TestNewAzureReader(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, reader)
 	assert.Equal(t, testAzureType, reader.GetType())
+
+	// With object storage, the standard stream placeholder names an object.
+	reader, err = NewReader(
+		ctx,
+		params,
+		"", config.StdPlaceholder, "", "", 0,
+		false,
+		logger,
+	)
+	require.NoError(t, err)
+	assert.Equal(t, testAzureType, reader.GetType())
 }
 
 func createTmpFileAzure(ctx context.Context, client *azblob.Client, dir, fileName string) error {
@@ -330,6 +363,18 @@ func createTmpFileAzure(ctx context.Context, client *azblob.Client, dir, fileNam
 }
 
 func TestPrepareDirectoryList(t *testing.T) {
+	const (
+		testParent      = "parent"
+		testParentSlash = "parent/"
+		testDir1        = "dir1"
+		testDir2        = "dir2"
+		testDir3        = "dir3"
+		testSeparator   = ","
+		testDirs12      = testDir1 + testSeparator + testDir2
+		testDirs123     = testDirs12 + testSeparator + testDir3
+		testAbsParent   = "/absolute/path"
+	)
+
 	tests := []struct {
 		name      string
 		parentDir string
@@ -345,73 +390,64 @@ func TestPrepareDirectoryList(t *testing.T) {
 		{
 			name:      "Single directory without parentDir",
 			parentDir: "",
-			dirList:   "dir1",
-			expected:  []string{"dir1"},
+			dirList:   testDir1,
+			expected:  []string{testDir1},
 		},
 		{
 			name:      "Multiple directories without parentDir",
 			parentDir: "",
-			dirList:   "dir1,dir2,dir3",
-			expected:  []string{"dir1", "dir2", "dir3"},
+			dirList:   testDirs123,
+			expected:  []string{testDir1, testDir2, testDir3},
 		},
 		{
 			name:      "Single directory with parentDir",
-			parentDir: "parent",
-			dirList:   "dir1",
-			expected:  []string{path.Join("parent", "dir1")},
+			parentDir: testParent,
+			dirList:   testDir1,
+			expected:  []string{path.Join(testParent, testDir1)},
 		},
 		{
 			name:      "Multiple directories with parentDir",
-			parentDir: "parent",
-			dirList:   "dir1,dir2,dir3",
+			parentDir: testParent,
+			dirList:   testDirs123,
 			expected: []string{
-				path.Join("parent", "dir1"),
-				path.Join("parent", "dir2"),
-				path.Join("parent", "dir3"),
+				path.Join(testParent, testDir1),
+				path.Join(testParent, testDir2),
+				path.Join(testParent, testDir3),
 			},
 		},
 		{
-			name:      "Trailing commas in dirList",
-			parentDir: "parent",
-			dirList:   "dir1,dir2,",
-			expected: []string{
-				path.Join("parent", "dir1"),
-				path.Join("parent", "dir2"),
-				path.Join("parent", ""),
-			},
-		},
-		{
+			// White space around the directories is trimmed.
 			name:      "Whitespace in dirList",
-			parentDir: "parent",
+			parentDir: testParent,
 			dirList:   " dir1 , dir2 ,dir3 ",
 			expected: []string{
-				path.Join("parent", " dir1 "),
-				path.Join("parent", " dir2 "),
-				path.Join("parent", "dir3 "),
+				path.Join(testParent, testDir1),
+				path.Join(testParent, testDir2),
+				path.Join(testParent, testDir3),
 			},
 		},
 		{
 			name:      "ParentDir is empty but dirList has valid directories",
 			parentDir: "",
-			dirList:   "dir1,dir2",
-			expected:  []string{"dir1", "dir2"},
+			dirList:   testDirs12,
+			expected:  []string{testDir1, testDir2},
 		},
 		{
 			name:      "ParentDir has trailing slash",
-			parentDir: "parent/",
-			dirList:   "dir1,dir2",
+			parentDir: testParentSlash,
+			dirList:   testDirs12,
 			expected: []string{
-				path.Join("parent/", "dir1"),
-				path.Join("parent/", "dir2"),
+				path.Join(testParentSlash, testDir1),
+				path.Join(testParentSlash, testDir2),
 			},
 		},
 		{
 			name:      "ParentDir with absolute path",
-			parentDir: "/absolute/path",
-			dirList:   "dir1,dir2",
+			parentDir: testAbsParent,
+			dirList:   testDirs12,
 			expected: []string{
-				path.Join("/absolute/path", "dir1"),
-				path.Join("/absolute/path", "dir2"),
+				path.Join(testAbsParent, testDir1),
+				path.Join(testAbsParent, testDir2),
 			},
 		},
 	}

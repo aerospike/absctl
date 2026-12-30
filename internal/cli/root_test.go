@@ -15,11 +15,9 @@
 package cli
 
 import (
-	"io"
-	"os"
-	"sync"
 	"testing"
 
+	"github.com/aerospike/absctl/internal/testutil"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,31 +28,6 @@ const (
 	testCommitHash = "deadbeef"
 	testBuildTime  = "2026-01-01T00:00:00Z"
 )
-
-var captureStdoutMu sync.Mutex
-
-func captureStdout(t *testing.T, fn func()) string {
-	t.Helper()
-
-	captureStdoutMu.Lock()
-	defer captureStdoutMu.Unlock()
-
-	r, w, err := os.Pipe()
-	require.NoError(t, err)
-
-	orig := os.Stdout
-	os.Stdout = w
-
-	fn()
-
-	require.NoError(t, w.Close())
-	os.Stdout = orig
-
-	out, err := io.ReadAll(r)
-	require.NoError(t, err)
-
-	return string(out)
-}
 
 func subcommandNames(cmd *cobra.Command) []string {
 	names := make([]string, 0, len(cmd.Commands()))
@@ -92,7 +65,7 @@ func TestNewCmd_Subcommands(t *testing.T) {
 	assert.ElementsMatch(t,
 		[]string{
 			"backup", "restore",
-			//	"snapshot-backup", "snapshot-restore",
+			"snapshot-backup", "snapshot-restore",
 		},
 		subcommandNames(rootCmd),
 	)
@@ -109,28 +82,25 @@ func TestNewCmd_PersistentFlags(t *testing.T) {
 	}
 }
 
-func TestRun_VersionPrintsVersion(t *testing.T) {
-	t.Parallel()
+// The tests below are not parallel: they capture the process-wide standard streams,
+// which testutil.CaptureOutput does not allow in a parallel test.
 
+func TestRun_VersionPrintsVersion(t *testing.T) {
 	rootCmd, c := NewCmd(testAppVersion, testCommitHash, testBuildTime)
 	c.flagsRoot.Version = true
 
-	out := captureStdout(t, func() {
+	out, _ := testutil.CaptureOutput(t, func() {
 		require.NoError(t, c.run(rootCmd, nil))
 	})
 
-	assert.Contains(t, out, testAppVersion)
-	assert.Contains(t, out, testCommitHash)
-	assert.Contains(t, out, testBuildTime)
+	assert.Contains(t, out, versionLine)
 }
 
 func TestRun_NoVersionShowsHelp(t *testing.T) {
-	t.Parallel()
-
 	rootCmd, c := NewCmd(testAppVersion, testCommitHash, testBuildTime)
 	c.flagsRoot.Version = false
 
-	out := captureStdout(t, func() {
+	out, _ := testutil.CaptureOutput(t, func() {
 		require.NoError(t, c.run(rootCmd, nil))
 	})
 
@@ -138,17 +108,13 @@ func TestRun_NoVersionShowsHelp(t *testing.T) {
 }
 
 func TestPrintVersion(t *testing.T) {
-	t.Parallel()
-
 	c := &Cmd{
 		appVersion: testAppVersion,
 		commitHash: testCommitHash,
 		buildTime:  testBuildTime,
 	}
 
-	out := captureStdout(t, c.printVersion)
+	out, _ := testutil.CaptureOutput(t, c.printVersion)
 
-	assert.Contains(t, out, testAppVersion)
-	assert.Contains(t, out, testCommitHash)
-	assert.Contains(t, out, testBuildTime)
+	assert.Contains(t, out, versionLine)
 }

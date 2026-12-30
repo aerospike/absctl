@@ -70,7 +70,31 @@ func TestServiceAbortBackup(t *testing.T) {
 			name: "confirms the abort through the failed state",
 			answers: []statusAnswer{
 				runningStatus,
+				{status: testFinishedStatus(infomodels.BackupStateFailed, 12)},
+			},
+			wantCalls:      2,
+			wantAbortCalls: 1,
+			wantLogs:       []string{logAborting, logAborted},
+		},
+		{
+			// A job that failed on a node has not stopped until it has finished on
+			// every node.
+			name: "waits for a failed job to finish",
+			answers: []statusAnswer{
+				runningStatus,
 				{status: testStatus(infomodels.BackupStateFailed, 12)},
+				{status: testFinishedStatus(infomodels.BackupStateAborted, 12)},
+			},
+			wantCalls:      3,
+			wantAbortCalls: 1,
+			wantLogs:       []string{logAborting, logAborted},
+		},
+		{
+			// A failed job that has not finished still holds work to abort.
+			name: "aborts a failed job that has not finished",
+			answers: []statusAnswer{
+				{status: testStatus(infomodels.BackupStateFailed, 12)},
+				{status: testFinishedStatus(infomodels.BackupStateAborted, 12)},
 			},
 			wantCalls:      2,
 			wantAbortCalls: 1,
@@ -169,7 +193,7 @@ func TestServiceAbortBackup(t *testing.T) {
 			name: "reports a backup that finished before the abort landed",
 			answers: []statusAnswer{
 				runningStatus,
-				{status: testStatus(infomodels.BackupStateComplete, 100)},
+				{status: testFinishedStatus(infomodels.BackupStateComplete, 100)},
 			},
 			wantCalls:      2,
 			wantAbortCalls: 1,

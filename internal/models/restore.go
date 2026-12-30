@@ -16,6 +16,7 @@ package models
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/aerospike/aerospike-client-go/v8"
@@ -62,6 +63,12 @@ func (r *Restore) Validate() error {
 		return nil
 	}
 
+	// The lists are checked first, so that the checks below, which only ask whether a
+	// list is set, see a list that is valid.
+	if err := r.validateLists(); err != nil {
+		return err
+	}
+
 	if r.InputFile == "" &&
 		r.Directory == "" &&
 		r.DirectoryList == "" {
@@ -95,15 +102,51 @@ func (r *Restore) Validate() error {
 		return errors.New("replace and unique are mutually exclusive")
 	}
 
+	if !r.ValidateOnly {
+		// Write retry settings are not used in validate-only mode.
+		if r.RetryBaseInterval < 0 {
+			return errors.New("retry-base-interval must be non-negative")
+		}
+
+		if r.RetryMultiplier < 1 {
+			return errors.New("retry-multiplier must be greater than or equal to 1")
+		}
+	}
+
+	return nil
+}
+
+// validateLists checks every list: none may hold an empty element, and the namespace
+// is one namespace, or a source and a destination namespace. They are checked in the
+// validate-only mode too, where the common settings are not.
+func (r *Restore) validateLists() error {
+	if err := r.Common.validateLists(); err != nil {
+		return err
+	}
+
+	if _, err := ParseList("directory-list", r.DirectoryList); err != nil {
+		return err
+	}
+
+	namespaces, err := ParseList("namespace", r.Namespace)
+	if err != nil {
+		return err
+	}
+
+	if len(namespaces) > 2 {
+		return fmt.Errorf("namespace must be a namespace or a source and a destination namespace, got %d namespaces",
+			len(namespaces))
+	}
+
 	return nil
 }
 
 // NamespaceConfig creates and returns a RestoreNamespaceConfig with source and destination namespaces
 // derived from r.Namespace. If one namespace is provided,
 // it sets both source and destination to the same value.
-// Returns nil if invalid input (e.g., more than two namespaces) is provided.
+// Returns nil unless r.Namespace holds one or two namespaces.
 func (r *Restore) NamespaceConfig() *backup.RestoreNamespaceConfig {
-	nsArr := SplitByComma(r.Namespace)
+	nsArr := SplitList(r.Namespace)
 
 	var source, destination string
 
@@ -147,26 +190,36 @@ func (r *Restore) InfoPolicy() *aerospike.InfoPolicy {
 	return p
 }
 
-// RetryPolicy maps restore configuration parameters to a retry policy,
-// including interval, multiplier, and max retries.
-func (r *Restore) RetryPolicy() *models.RetryPolicy {
+// InfoRetryPolicy maps the info retry settings of the restore configuration
+// to the retry policy of info commands.
+func (r *Restore) InfoRetryPolicy() *models.RetryPolicy {
 	return models.NewRetryPolicy(
 		time.Duration(r.InfoRetryIntervalMilliseconds)*time.Millisecond,
 		r.InfoRetriesMultiplier,
 		r.InfoMaxRetries,
+		nil,
 	)
 }
 
-// Sets converts the SetList string into a slice of set names by splitting it using commas.
-// Returns nil if empty.
-func (r *Restore) Sets() []string {
-	return SplitByComma(r.SetList)
+// WriteRetryPolicy maps the write retry settings of the restore configuration
+// to the retry policy of record, secondary index and UDF writes.
+func (r *Restore) WriteRetryPolicy() *models.RetryPolicy {
+	return models.NewRetryPolicy(
+		time.Duration(r.RetryBaseInterval)*time.Millisecond,
+		r.RetryMultiplier,
+		r.RetryMaxAttempts,
+		nil,
+	)
 }
 
-// Bins converts the BinList string into a slice of bin names by splitting it using commas.
-// Returns nil if empty.
+// Sets returns the set list as set names. Returns nil if empty.
+func (r *Restore) Sets() []string {
+	return SplitList(r.SetList)
+}
+
+// Bins returns the bin list as bin names. Returns nil if empty.
 func (r *Restore) Bins() []string {
-	return SplitByComma(r.BinList)
+	return SplitList(r.BinList)
 }
 
 func recordExistsAction(replace, unique bool) aerospike.RecordExistsAction {

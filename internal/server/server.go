@@ -38,6 +38,11 @@ var (
 	// the two it was given.
 	errServiceConfig = errors.New("exactly one of the backup and restore configurations must be set")
 
+	// errCommandConfig is returned when a command is run on a service whose
+	// configuration lacks the section of that command: each command reads only its own
+	// section, and the service is built with the section of the command it serves.
+	errCommandConfig = errors.New("configuration of the command is not set")
+
 	// errVersionUnsupported is returned when the oldest node in the cluster is too old
 	// to serve server-integrated backup and restore.
 	errVersionUnsupported = errors.New("does not support integrated backup")
@@ -100,7 +105,8 @@ func NewService(
 		metadataRetryPolicy: backupmodels.NewRetryPolicy(
 			metadataRetryBase,
 			metadataRetryMultiplier,
-			metadataRetryAttempts,
+			metadataMaxRetries,
+			nil,
 		),
 		vanishedPollInterval: vanishedJobPollInterval,
 		statePollInterval:    statePollInterval,
@@ -153,7 +159,7 @@ func (c *infoClient) Close() {
 // The commands served entirely from object storage - "snapshot-backup list" and
 // "snapshot-backup validate" - need no cluster and never get here.
 func (s *Service) newInfoClient(ctx context.Context) (*infoClient, error) {
-	client, err := s.openInfoClient()
+	client, err := s.openInfoClient(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -169,8 +175,9 @@ func (s *Service) newInfoClient(ctx context.Context) (*infoClient, error) {
 
 // openInfoClient builds the info client without asking the cluster anything about itself.
 // The caller owns the returned client and must close it.
-func (s *Service) openInfoClient() (*infoClient, error) {
+func (s *Service) openInfoClient(ctx context.Context) (*infoClient, error) {
 	asClient, err := storage.NewAerospikeClient(
+		ctx,
 		s.clientConfig(),
 		s.clientPolicy(),
 		nil,

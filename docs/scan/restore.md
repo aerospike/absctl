@@ -54,39 +54,39 @@ Usage:
   absctl restore [flags]
 
 General Flags:
-  -Z, --help               Display help information.
-  -v, --verbose            Enable more detailed logging.
-      --log-level string   Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
-      --log-json           Set output in JSON format for parsing by external tools.
-      --log-file string    Path to log file. If empty, logs will be printed to stderr.
-      --config string      Path to YAML configuration file.
+  -Z, --help[=true|false]       Display help information.
+  -v, --verbose[=true|false]    Enable more detailed logging.
+      --log-level string        Determine log level for --verbose output. Log levels are: debug, info, warn, error. (default "debug")
+      --log-json[=true|false]   Set output in JSON format for parsing by external tools.
+      --log-file string         Path to log file. If empty, logs will be printed to stderr.
+      --config string           Path to YAML configuration file. The file is the single source of truth: no other flags are allowed with --config, except --version, --help.
 
 Aerospike Client Flags:
-  -h, --host host[:tls-name][:port][,...]                                                           The Aerospike host. (default 127.0.0.1)
-  -p, --port int                                                                                    The default Aerospike port. (default 3000)
-  -U, --user string                                                                                 The Aerospike user for the connection to the Aerospike cluster.
-  -P, --password "env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"                   The Aerospike password for the connection to the Aerospike
-                                                                                                    cluster.
-      --auth INTERNAL,EXTERNAL,PKI                                                                  The authentication mode used by the Aerospike server. INTERNAL
-                                                                                                    uses standard user/pass. EXTERNAL uses external methods (like LDAP)
-                                                                                                    which are configured on the server. EXTERNAL requires TLS. PKI allows
-                                                                                                    TLS authentication and authorization based on a certificate. No
-                                                                                                    username needs to be configured. (default INTERNAL)
-      --tls-enable                                                                                  Enable TLS authentication with Aerospike. If false, other TLS
-                                                                                                    options are ignored.
-      --tls-name string                                                                             The server TLS context to use to authenticate the connection to
-                                                                                                    Aerospike.
-      --tls-cafile env-b64:<cert>,b64:<cert>,<cert-file-name>                                       The CA used when connecting to Aerospike.
-      --tls-capath <cert-path-name>                                                                 A path containing CAs for connecting to Aerospike.
-      --tls-certfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                     The certificate file for mutual TLS authentication with
-                                                                                                    Aerospike.
-      --tls-keyfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                      The key file used for mutual TLS authentication with Aerospike.
-      --tls-keyfile-password "env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"       The password used to decrypt the key file if encrypted.
-      --tls-protocols "[[+][-]all] [[+][-]TLSv1] [[+][-]TLSv1.1] [[+][-]TLSv1.2] [[+][-]TLSv1.3]"   Set the TLS protocol selection criteria. This format is the same
-                                                                                                    as Apache's SSLProtocol documented at
-                                                                                                    https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol (default +TLSv1.2)
-      --services-alternate                                                                          Determines if the client should use "services-alternate" instead
-                                                                                                    of "services" in info request during cluster tending.
+  -h, --host host[:tls-name][:port][,...]                                                                     The Aerospike host. (default 127.0.0.1)
+  -p, --port int                                                                                              The default Aerospike port. (default 3000)
+  -U, --user string                                                                                           The Aerospike user for the connection to the Aerospike cluster.
+  -P, --password "env:<env-var>,env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"               The Aerospike password for the connection to the Aerospike
+                                                                                                              cluster.
+      --auth INTERNAL,EXTERNAL,PKI                                                                            The authentication mode used by the Aerospike server. INTERNAL
+                                                                                                              uses standard user/pass. EXTERNAL uses external methods (like LDAP)
+                                                                                                              which are configured on the server. EXTERNAL requires TLS. PKI allows
+                                                                                                              TLS authentication and authorization based on a certificate. No
+                                                                                                              username needs to be configured. (default INTERNAL)
+      --tls-enable[=true|false]                                                                               Enable TLS authentication with Aerospike. If false, other TLS
+                                                                                                              options are ignored.
+      --tls-name string                                                                                       The server TLS context to use to authenticate the connection to
+                                                                                                              Aerospike.
+      --tls-cafile env-b64:<cert>,b64:<cert>,<cert-file-name>                                                 The CA used when connecting to Aerospike.
+      --tls-capath <cert-path-name>                                                                           A path containing CAs for connecting to Aerospike.
+      --tls-certfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                               The certificate file for mutual TLS authentication with
+                                                                                                              Aerospike.
+      --tls-keyfile env-b64:<cert>,b64:<cert>,<cert-file-name>                                                The key file used for mutual TLS authentication with Aerospike.
+      --tls-keyfile-password "env:<env-var>,env-b64:<env-var>,b64:<b64-pass>,file:<pass-file>,<clear-pass>"   The password used to decrypt the key file if encrypted.
+      --tls-protocols "[[+][-]all] [[+][-]TLSv1] [[+][-]TLSv1.1] [[+][-]TLSv1.2] [[+][-]TLSv1.3]"             Set the TLS protocol selection criteria. This format is the same
+                                                                                                              as Apache's SSLProtocol documented at
+                                                                                                              https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol (default +TLSv1.2)
+      --services-alternate[=true|false]                                                                       Determines if the client should use "services-alternate" instead
+                                                                                                              of "services" in info request during cluster tending.
       --client-timeout int         Initial host connection timeout duration. The timeout when opening a connection
                                    to the server host for the first time. (default 30000)
       --client-idle-timeout int    Idle timeout. Every time a connection is used, its idle
@@ -109,9 +109,9 @@ Restore Flags:
                                       Default: restore all sets.
   -B, --bin-list string               Only restore the given bins in the backup.
                                       If empty, include all bins.
-  -R, --no-records                    Don't restore any records.
-  -I, --no-indexes                    Don't restore any secondary indexes.
-      --no-udfs                       Don't restore any UDFs.
+  -R, --no-records[=true|false]       Don't restore any records.
+  -I, --no-indexes[=true|false]       Don't restore any secondary indexes.
+      --no-udfs[=true|false]          Don't restore any UDFs.
   -w, --parallel int                  The number of restore threads. Accepts values from 1-1024 inclusive.
                                       If not set, the default value is automatically calculated and appears as the number of CPUs on your machine.
   -L, --records-per-second int        Limit total returned records per second (RPS). If 0, no limit is applied.
@@ -129,77 +129,77 @@ Restore Flags:
                                       The actual delay is calculated as: info-retry-interval * (info-retry-multiplier ^ attemptNumber) (default 1)
       --info-max-retries uint         Number of retries to send info commands before failing. (default 3)
       --std-buffer int                Buffer size in MiB for stdin and stdout operations. Used for pipelining. (default 4)
-  -i, --input-file string         Restore from a single backup file. Use '-' for stdin.
-                                  Required, unless --directory or --directory-list is used.
+  -i, --input-file string                   Restore from a single backup file. Use '-' for stdin.
+                                            Required, unless --directory or --directory-list is used.
 
-      --directory-list string     A comma-separated list of paths to directories that hold the backup files. Required,
-                                  unless -i or -d is used. The paths may not contain commas.
-                                  Example: 'absctl restore --directory-list /path/to/dir1/,/path/to/dir2'
+      --directory-list string               A comma-separated list of paths to directories that hold the backup files. Required,
+                                            unless -i or -d is used. The paths may not contain commas.
+                                            Example: 'absctl restore --directory-list /path/to/dir1/,/path/to/dir2'
 
-      --parent-directory string   A common root path for all paths used in --directory-list.
-                                  This path is prepended to all entries in --directory-list.
-                                  Example: 'absctl restore --parent-directory /common/root/path
-                                  --directory-list /path/to/dir1/,/path/to/dir2'
+      --parent-directory string             A common root path for all paths used in --directory-list.
+                                            This path is prepended to all entries in --directory-list.
+                                            Example: 'absctl restore --parent-directory /common/root/path
+                                            --directory-list /path/to/dir1/,/path/to/dir2'
 
-  -u, --unique                    Skip modifying records that already exist in the namespace.
-  -r, --replace                   Fully replace records that already exist in the namespace.
-                                  This option still performs a generation check by default and needs to be combined with the -g option
-                                  if you do not want to perform a generation check.
-                                  This option is mutually exclusive with --unique.
-  -g, --no-generation             Don't check the generation of records that already exist in the namespace.
-      --ignore-record-error       Ignore errors specific to records, not UDFs or indexes. The errors are:
-                                  AEROSPIKE_RECORD_TOO_BIG,
-                                  AEROSPIKE_KEY_MISMATCH,
-                                  AEROSPIKE_BIN_NAME_TOO_LONG,
-                                  AEROSPIKE_ALWAYS_FORBIDDEN,
-                                  AEROSPIKE_FAIL_FORBIDDEN,
-                                  AEROSPIKE_BIN_TYPE_ERROR,
-                                  AEROSPIKE_BIN_NOT_FOUND.
-                                  By default, these errors are not ignored and restore tool terminates.
-      --disable-batch-writes      Disables the use of batch writes when restoring records to the Aerospike cluster.
-                                  By default, the cluster is checked for batch write support. Only set this flag if you explicitly
-                                  don't want batch writes to be used or if restore tool is failing to work because it cannot recognize
-                                  that batch writes are disabled.
+  -u, --unique[=true|false]                 Skip modifying records that already exist in the namespace.
+  -r, --replace[=true|false]                Fully replace records that already exist in the namespace.
+                                            This option still performs a generation check by default and needs to be combined with the -g option
+                                            if you do not want to perform a generation check.
+                                            This option is mutually exclusive with --unique.
+  -g, --no-generation[=true|false]          Don't check the generation of records that already exist in the namespace.
+      --ignore-record-error[=true|false]    Ignore errors specific to records, not UDFs or indexes. The errors are:
+                                            AEROSPIKE_RECORD_TOO_BIG,
+                                            AEROSPIKE_KEY_MISMATCH,
+                                            AEROSPIKE_BIN_NAME_TOO_LONG,
+                                            AEROSPIKE_ALWAYS_FORBIDDEN,
+                                            AEROSPIKE_FAIL_FORBIDDEN,
+                                            AEROSPIKE_BIN_TYPE_ERROR,
+                                            AEROSPIKE_BIN_NOT_FOUND.
+                                            By default, these errors are not ignored and restore tool terminates.
+      --disable-batch-writes[=true|false]   Disables the use of batch writes when restoring records to the Aerospike cluster.
+                                            By default, the cluster is checked for batch write support. Only set this flag if you explicitly
+                                            don't want batch writes to be used or if restore tool is failing to work because it cannot recognize
+                                            that batch writes are disabled.
 
-      --max-async-batches int     To send data to Aerospike Database, restore tool creates write workers that work in parallel.
-                                  This value is the number of workers that form batches and send them to the database.
-                                  For Aerospike Database versions prior to 6.0, 'batches' are only a logical grouping of records,
-                                  and each record is uploaded individually.
-                                  The true max number of async Aerospike calls would then be <max-async-batches> * <batch-size>.
-                                   (default 32)
-      --warm-up int               Warm Up fills the connection pool with connections for all nodes. This is necessary for batch restore.
-                                  By default is calculated as (--max-async-batches + 1), as one connection per node is reserved
-                                  for tend operations and is not used for transactions.
+      --max-async-batches int               To send data to Aerospike Database, restore tool creates write workers that work in parallel.
+                                            This value is the number of workers that form batches and send them to the database.
+                                            For Aerospike Database versions prior to 6.0, 'batches' are only a logical grouping of records,
+                                            and each record is uploaded individually.
+                                            The true max number of async Aerospike calls would then be <max-async-batches> * <batch-size>.
+                                             (default 32)
+      --warm-up int                         Warm Up fills the connection pool with connections for all nodes. This is necessary for batch restore.
+                                            By default is calculated as (--max-async-batches + 1), as one connection per node is reserved
+                                            for tend operations and is not used for transactions.
 
-      --batch-size int            The max allowed number of records to simultaneously upload to Aerospike.
-                                  Default is 128 with batch writes enabled. If you disable batch writes,
-                                  this flag is superseded because each worker sends writes one by one.
-                                  All three batch flags are linked. If --disable-batch-writes=false,
-                                  The restore tool uses batch write workers to send data to the database.
-                                  restore tool creates a number of workers equal to --max-async-batches that work in parallel,
-                                  and form and send a number of records equal to --batch-size to the database.
-                                   (default 128)
-      --extra-ttl int             For records with expirable void-times, add N seconds of extra-ttl to the
-                                  recorded void-time.
+      --batch-size int                      The max allowed number of records to simultaneously upload to Aerospike.
+                                            Default is 128 with batch writes enabled. If you disable batch writes,
+                                            this flag is superseded because each worker sends writes one by one.
+                                            All three batch flags are linked. If --disable-batch-writes=false,
+                                            The restore tool uses batch write workers to send data to the database.
+                                            restore tool creates a number of workers equal to --max-async-batches that work in parallel,
+                                            and form and send a number of records equal to --batch-size to the database.
+                                             (default 128)
+      --extra-ttl int                       For records with expirable void-times, add N seconds of extra-ttl to the
+                                            recorded void-time.
 
-      --retry-base-interval int   Set the initial interval for a retry (in ms) when data is sent to the Aerospike database
-                                  during a restore. This retry sequence is triggered by the following non-critical errors:
-                                  AEROSPIKE_NO_AVAILABLE_CONNECTIONS_TO_NODE,
-                                  AEROSPIKE_TIMEOUT,
-                                  AEROSPIKE_DEVICE_OVERLOAD,
-                                  AEROSPIKE_NETWORK_ERROR,
-                                  AEROSPIKE_SERVER_NOT_AVAILABLE,
-                                  AEROSPIKE_BATCH_FAILED,
-                                  AEROSPIKE_MAX_ERROR_RATE.
-                                  This base timeout value is also used as the interval multiplied by --retry-multiplier to increase
-                                  the timeout value between retry attempts. (default 1000)
-      --retry-multiplier float    Increases the delay between subsequent retry attempts for the errors listed under --retry-base-interval.
-                                  The actual delay is calculated as: retry-base-interval * (retry-multiplier ^ attemptNumber) (default 1)
-      --retry-max-attempts uint   Set the maximum number of retry attempts for the errors listed under --retry-base-interval.
-                                  The default is 0, indicating no retries will be performed
-      --validate                  Validate backup files without restoring.
-      --apply-metadata-last       Defines when to restore metadata (secondary indexes and UDFs).
-                                  If set to true, metadata from separate file will be restored after all records have been processed.
+      --retry-base-interval int             Set the initial interval for a retry (in ms) when data is sent to the Aerospike database
+                                            during a restore. This retry sequence is triggered by the following non-critical errors:
+                                            AEROSPIKE_NO_AVAILABLE_CONNECTIONS_TO_NODE,
+                                            AEROSPIKE_TIMEOUT,
+                                            AEROSPIKE_DEVICE_OVERLOAD,
+                                            AEROSPIKE_NETWORK_ERROR,
+                                            AEROSPIKE_SERVER_NOT_AVAILABLE,
+                                            AEROSPIKE_BATCH_FAILED,
+                                            AEROSPIKE_MAX_ERROR_RATE.
+                                            This base timeout value is also used as the interval multiplied by --retry-multiplier to increase
+                                            the timeout value between retry attempts. (default 1000)
+      --retry-multiplier float              Increases the delay between subsequent retry attempts for the errors listed under --retry-base-interval.
+                                            The actual delay is calculated as: retry-base-interval * (retry-multiplier ^ attemptNumber) (default 1)
+      --retry-max-attempts uint             Set the maximum number of retry attempts for the errors listed under --retry-base-interval.
+                                            The default is 0, indicating no retries will be performed
+      --validate[=true|false]               Validate backup files without restoring.
+      --apply-metadata-last[=true|false]    Defines when to restore metadata (secondary indexes and UDFs).
+                                            If set to true, metadata from separate file will be restored after all records have been processed.
 
 Compression Flags:
   -z, --compress string         Enables decompressing of backup files using the specified compression algorithm.
@@ -221,25 +221,35 @@ Encryption Flags:
 Secret Agent Flags:
 Options pertaining to the Aerospike Secret Agent.
 See documentation here: https://aerospike.com/docs/tools/secret-agent.
-Both backup and restore commands support getting all the cloud configuration parameters
-from the Aerospike Secret Agent.
-To use a secret as an option, use this format: 'secrets:<resource_name>:<secret_name>'
-Example: absctl restore --azure-account-name secret:resource1:azaccount
+The values of these flags can be fetched from the Aerospike Secret Agent:
+--host, --port, --user, --password, --tls-name, --tls-cafile, --tls-capath, --tls-certfile,
+--tls-keyfile, --tls-keyfile-password, --tls-protocols, --encryption-key-file,
+--encryption-key-env.
+Every storage section names the flags of the section that can be fetched too.
+The --tls-* flags among them are used, and their secrets fetched, only with --tls-enable.
+A 'secrets:' value is an error when no Secret Agent is configured with --sa-address.
+To use a secret as an option, use this format: 'secrets:[<resource_name>:]<secret_name>'
+Example: absctl restore --azure-account-name secrets:resource1:azaccount
       --sa-connection-type string   Secret Agent connection type. Supported types: TCP, UNIX. (default "TCP")
       --sa-address string           Secret Agent host for TCP connection or socket file path for UDS connection.
       --sa-port int                 Secret Agent port (only for TCP connection).
-      --sa-timeout int              Secret Agent connection and reading timeout. (default 10000)
+      --sa-timeout int              Secret Agent request timeout in milliseconds. It bounds the whole request,
+                                    from connecting to receiving the response. (default 10000)
       --sa-ca-file string           Path to ca file for encrypted connections.
       --sa-tls-name string          TLS name (SNI) for encrypted connections.
       --sa-cert-file string         Path to a client certificate file for mutual TLS authentication.
+                                    Requires --sa-key-file and --sa-ca-file.
       --sa-key-file string          Path to a client private key file for mutual TLS authentication.
-      --sa-is-base64                Whether Secret Agent responses are Base64 encoded.
+                                    Requires --sa-cert-file and --sa-ca-file.
+      --sa-is-base64[=true|false]   Whether Secret Agent responses are Base64 encoded.
 
 AWS Storage Flags:
 For S3, the storage bucket name must be set with the --s3-bucket-name flag.
 --directory path will only contain the folder name.
 --s3-endpoint-override is used for MinIO storage instead of AWS.
-Any AWS parameter can be retrieved from Secret Agent.
+With a Secret Agent configured, the values of these flags can be fetched from it:
+--s3-bucket-name, --s3-region, --s3-profile, --s3-endpoint-override, --s3-access-key-id,
+--s3-secret-access-key, --s3-tier.
       --s3-bucket-name string             Existing S3 bucket name
       --s3-region string                  The S3 region that the bucket(s) exist in.
       --s3-profile string                 The S3 profile to use for credentials.
@@ -270,7 +280,9 @@ GCP Storage Flags:
 For GCP storage, the bucket name must be set with --gcp-bucket-name flag.
 --directory path will only contain the folder name.
 The flag --gcp-endpoint-override  is optional, and is used for tests or any other GCP emulator.
-Any GCP parameter can be retrieved from Secret Agent.
+With a Secret Agent configured, the values of these flags can be fetched from it:
+--gcp-key-path (the path of the file, not its content), --gcp-bucket-name,
+--gcp-endpoint-override.
       --gcp-key-path string                  Path to file containing service account JSON key.
       --gcp-bucket-name string               Name of the Google cloud storage bucket.
       --gcp-endpoint-override string         An alternate url endpoint to send GCP API calls to.
@@ -299,7 +311,11 @@ For Azure storage, the container name must be set with --azure-container-name fl
 The flag --azure-endpoint is also mandatory, as each storage account has different service address.
 For authentication, use --azure-account-name and --azure-account-key, or
 --azure-tenant-id, --azure-client-id and --azure-client-secret.
-Any Azure parameter can be retrieved from Secret Agent.
+The log shows --azure-endpoint without its user information and query, but an error of the
+storage client can quote the whole URL.
+With a Secret Agent configured, the values of these flags can be fetched from it:
+--azure-account-name, --azure-account-key, --azure-tenant-id, --azure-client-id,
+--azure-client-secret, --azure-endpoint, --azure-container-name, --azure-access-tier.
       --azure-account-name string            Azure account name for account name, key authorization.
       --azure-account-key string             Azure account key for account name, key authorization.
       --azure-tenant-id string               Azure tenant ID for Azure Active Directory authorization.
@@ -385,7 +401,7 @@ cluster:
     # Set the TLS protocol selection criteria. This format is the same
     # as Apache's SSLProtocol documented at
     # https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslprotocol
-    protocols: +TLSv1.2
+    protocols: +TLSv1.2 +TLSv1.3
     # The CA used when connecting to Aerospike.
     cafile: ""
     # A path containing CAs for connecting to Aerospike.
@@ -553,13 +569,16 @@ secret-agent:
   address: ""
   # Secret Agent port (only for TCP connection).
   port: 0
-  # Secret Agent connection and reading timeout.
+  # Secret Agent request timeout in milliseconds. It bounds the whole request,
+  # from connecting to receiving the response.
   timeout: 10000
   # Path to ca file for encrypted connections.
   ca-file: ""
   # Path to a client certificate file for mutual TLS authentication.
+  # Requires sa-key-file and sa-ca-file.
   cert-file: ""
   # Path to a client private key file for mutual TLS authentication.
+  # Requires sa-cert-file and sa-ca-file.
   key-file: ""
   # TLS name (SNI) for encrypted connections.
   tls-name: ""

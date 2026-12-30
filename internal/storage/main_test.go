@@ -23,6 +23,8 @@ import (
 
 // awsCredentials is the shared credentials file the S3 tests authenticate with.
 // It matches the MinIO instance started by .github/workflows/tests.yml.
+//
+//nolint:gosec // G101: these are the public default credentials of the local MinIO test instance.
 const awsCredentials = `[minio]
 aws_access_key_id = minioadmin
 aws_secret_access_key = minioadminpassword`
@@ -46,7 +48,6 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
-	//nolint:usetesting // TestMain runs before the parallel tests, so t.Setenv is unavailable here.
 	if err := os.Setenv("AWS_SHARED_CREDENTIALS_FILE", path); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to set credentials env: %v\n", err)
 		os.RemoveAll(dir)

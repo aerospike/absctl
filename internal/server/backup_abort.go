@@ -27,23 +27,16 @@ import (
 // msgNoRunningBackup is reported by an abort that found no running backup to abort.
 const msgNoRunningBackup = "no running backup found, nothing to abort"
 
-// terminalBackupStates are the states of a backup job that has already ended. The cluster
-// keeps the state of a finished job for a while after it stops working on it, so a job
-// reporting one of these is not running and holds nothing left to abort.
-//
-// BackupStateUnknown is deliberately not one of them: a state that could not be read says
-// nothing about whether the job runs, and refusing the abort on it would leave a running
-// backup with no way to stop it.
-var terminalBackupStates = map[infomodels.BackupState]bool{
-	infomodels.BackupStateComplete: true,
-	infomodels.BackupStateFailed:   true,
-	infomodels.BackupStateAborted:  true,
-}
-
 // AbortBackup asks the cluster to abort the configured backup job, once it has confirmed
 // there is a running job to abort, and waits for that job to stop. With Async set it
 // returns as soon as the cluster accepts the abort.
+//
+// It requires the Abort section of the backup configuration.
 func (s *Service) AbortBackup(ctx context.Context) error {
+	if s.backupCfg == nil || s.backupCfg.Abort == nil {
+		return fmt.Errorf("failed to abort backup: %w", errCommandConfig)
+	}
+
 	client, err := s.newInfoClient(ctx)
 	if err != nil {
 		return err
@@ -117,7 +110,7 @@ func (s *Service) waitForBackupAbort(
 	var outcome abortOutcome
 
 	w := s.newBackupWatch(client, jobID, startedJobConfirmations,
-		func(_ context.Context, last *infomodels.ResponseBackupState, seen bool) error {
+		func(_ context.Context, last *infomodels.ResponseBackupState, seen bool, _ time.Time) error {
 			if !seen {
 				return fmt.Errorf("%w: backup-id %s", errBackupStatusLost, jobID)
 			}
@@ -127,7 +120,7 @@ func (s *Service) waitForBackupAbort(
 		})
 
 	w.handle = func(_ context.Context, status *infomodels.ResponseBackupState) (bool, time.Duration, error) {
-		outcome = backupAbortOutcome(status.State)
+		outcome = backupAbortOutcome(status)
 
 		return outcome != abortPending, s.statePollInterval, nil
 	}
@@ -139,10 +132,14 @@ func (s *Service) waitForBackupAbort(
 	return outcome, nil
 }
 
-// backupAbortOutcome says what the state of a job that was asked to stop means for the
-// abort.
-func backupAbortOutcome(state infomodels.BackupState) abortOutcome {
-	switch state {
+// backupAbortOutcome says what the status of a job that was asked to stop means for the
+// abort. The abort is pending until the job has finished on every node.
+func backupAbortOutcome(status *infomodels.ResponseBackupState) abortOutcome {
+	if status.FinishTime.IsZero() {
+		return abortPending
+	}
+
+	switch status.State {
 	// The job is done winding down once it reports the abort. A job that hit a failure
 	// on the way out reports that instead, and is just as stopped.
 	case infomodels.BackupStateAborted, infomodels.BackupStateFailed:
@@ -171,7 +168,7 @@ func (s *Service) backupIsRunning(
 
 	// A job that never turns up leaves status nil, which is answered below.
 	w := s.newBackupWatch(client, jobID, startedJobConfirmations,
-		func(context.Context, *infomodels.ResponseBackupState, bool) error {
+		func(context.Context, *infomodels.ResponseBackupState, bool, time.Time) error {
 			return nil
 		})
 
@@ -193,9 +190,9 @@ func (s *Service) backupIsRunning(
 		return false, nil
 	}
 
-	// A job that already reached its end is still reported for a while. Naming the state
-	// it ended in says why the abort did nothing.
-	if terminalBackupStates[status.State] {
+	// A job that has finished is still reported for a while, and holds nothing left to
+	// abort. Naming the state it ended in says why the abort did nothing.
+	if !status.FinishTime.IsZero() {
 		s.logger.Info(msgNoRunningBackup,
 			slog.String("backup-id", jobID),
 			slog.String("state", backupStateLabel(status.State)))

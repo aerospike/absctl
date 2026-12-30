@@ -18,12 +18,12 @@ import (
 	"fmt"
 	"strings"
 
+	appflags "github.com/aerospike/absctl/internal/flags"
 	"github.com/aerospike/absctl/internal/models"
+	"github.com/aerospike/absctl/internal/secrets"
 	"github.com/aerospike/tools-common-go/client"
 	"github.com/aerospike/tools-common-go/flags"
 )
-
-const pemHeader = "-----BEGIN"
 
 // App represents the application-level configuration parsed from a YAML file.
 type App struct {
@@ -43,13 +43,6 @@ func defaultApp() App {
 	}
 }
 
-// DefaultAppDTO returns an App section populated with default values. It is
-// exported so the app settings can be read on their own, ahead of the full
-// schema, when a command needs them to initialize its logger.
-func DefaultAppDTO() App {
-	return defaultApp()
-}
-
 func (a *App) ToModelApp() *models.App {
 	return &models.App{
 		Verbose:  derefBool(a.Verbose),
@@ -62,15 +55,15 @@ func (a *App) ToModelApp() *models.App {
 // Cluster defines the configuration for connecting to an Aerospike cluster, including seeds, auth, and TLS settings
 // parsed from a YAML file.
 type Cluster struct {
-	Seeds              []ClusterSeed `yaml:"seeds"`
-	User               *string       `yaml:"user"`
-	Password           *string       `yaml:"password"` // #nosec G117
-	Auth               *string       `yaml:"auth"`
-	ClientTimeout      *int64        `yaml:"client-timeout"`
-	ClientIdleTimeout  *int64        `yaml:"client-idle-timeout"`
-	ClientLoginTimeout *int64        `yaml:"client-login-timeout"`
-	ServiceAlternate   *bool         `yaml:"services-alternate"`
-	TLS                *ClusterTLS   `yaml:"tls"`
+	Seeds              []*ClusterSeed `yaml:"seeds"`
+	User               *string        `yaml:"user"`
+	Password           *string        `yaml:"password"` // #nosec G117
+	Auth               *string        `yaml:"auth"`
+	ClientTimeout      *int64         `yaml:"client-timeout"`
+	ClientIdleTimeout  *int64         `yaml:"client-idle-timeout"`
+	ClientLoginTimeout *int64         `yaml:"client-login-timeout"`
+	ServiceAlternate   *bool          `yaml:"services-alternate"`
+	TLS                *ClusterTLS    `yaml:"tls"`
 }
 
 type ClusterSeed struct {
@@ -97,12 +90,15 @@ type ClusterTLS struct {
 	KeyFilePassword *string `yaml:"keyfile-password"`
 }
 
-func defaultClusterTLS() *ClusterTLS {
-	flag := flags.NewDefaultTLSProtocolsFlag()
+// defaultTLSProtocols is the --tls-protocols default, TLS 1.2 to 1.3, as text. It is
+// spelled out because flags.TLSProtocolsFlag.String drops the highest version of the
+// range (TOOLS-4712), so the text it returns would allow TLS 1.2 only.
+const defaultTLSProtocols = "+TLSv1.2 +TLSv1.3"
 
+func defaultClusterTLS() *ClusterTLS {
 	return &ClusterTLS{
 		Enable:          new(false),
-		Protocols:       new(flag.String()),
+		Protocols:       new(defaultTLSProtocols),
 		CaFile:          new(""),
 		CaPath:          new(""),
 		CertFile:        new(""),
@@ -113,7 +109,7 @@ func defaultClusterTLS() *ClusterTLS {
 
 func defaultCluster() Cluster {
 	return Cluster{
-		Seeds:              []ClusterSeed{*defaultClusterSeed()},
+		Seeds:              []*ClusterSeed{defaultClusterSeed()},
 		TLS:                defaultClusterTLS(),
 		User:               new(""),
 		Password:           new(""),
@@ -125,22 +121,28 @@ func defaultCluster() Cluster {
 	}
 }
 
+// ToAerospikeConfig converts the cluster section to the Aerospike connection
+// configuration. It starts from the same defaults as the command line flags, so a
+// seed without a port uses the default port, and TLS with empty protocols uses the
+// default protocols.
+// While TLS is disabled, the TLS settings are ignored: they are neither parsed nor
+// validated, and loadSecrets does not resolve their references.
 func (c *Cluster) ToAerospikeConfig() (*client.AerospikeConfig, error) {
 	if c == nil {
 		return nil, fmt.Errorf("cluster cannot be nil")
 	}
 
-	var f flags.AerospikeFlags
+	f := flags.NewDefaultAerospikeFlags()
 
-	if err := c.applySeeds(&f); err != nil {
+	if err := c.applySeeds(f); err != nil {
 		return nil, err
 	}
 
-	if err := c.applyAuthAndUser(&f); err != nil {
+	if err := c.applyAuthAndUser(f); err != nil {
 		return nil, err
 	}
 
-	if err := c.applyTLS(&f); err != nil {
+	if err := c.applyTLS(f); err != nil {
 		return nil, err
 	}
 
@@ -149,35 +151,39 @@ func (c *Cluster) ToAerospikeConfig() (*client.AerospikeConfig, error) {
 	return f.NewAerospikeConfig(), nil
 }
 
+// tlsEnabled reports whether the cluster section enables TLS. While it does not, the
+// TLS settings are ignored.
+func (c *Cluster) tlsEnabled() bool {
+	return c.TLS != nil && derefBool(c.TLS.Enable)
+}
+
+// applySeeds sets the seeds of f from the cluster section. Nil seeds keep the default
+// seed of f; the decoder fills an absent or null cluster.seeds with the default seed,
+// see FillDefaults. An empty list is rejected, so that a templated file rendered from
+// an empty list fails instead of connecting to the default seed. See seedString for
+// the rules of one seed.
 func (c *Cluster) applySeeds(f *flags.AerospikeFlags) error {
 	if c.Seeds == nil {
 		return nil
 	}
 
+	if len(c.Seeds) == 0 {
+		return fmt.Errorf("cluster.seeds must contain at least one seed")
+	}
+
+	tlsEnabled := c.tlsEnabled()
 	hosts := make([]string, 0, len(c.Seeds))
 
-	for i := range c.Seeds {
-		seed := c.Seeds[i]
-
-		hostStr := derefString(seed.Host)
-
-		if seed.TLSName != nil && *seed.TLSName != "" {
-			hostStr = fmt.Sprintf("%s:%s", hostStr, derefString(seed.TLSName))
-		}
-
-		if seed.Port != nil && *seed.Port != 0 {
-			hostStr = fmt.Sprintf("%s:%d", hostStr, *seed.Port)
+	for i, seed := range c.Seeds {
+		hostStr, err := seedString(seed, i+1, tlsEnabled, f.DefaultPort)
+		if err != nil {
+			return err
 		}
 
 		hosts = append(hosts, hostStr)
 	}
 
-	hostPorts := strings.Join(hosts, ",")
-	if hostPorts == "" {
-		return nil
-	}
-
-	if err := f.Seeds.Set(hostPorts); err != nil {
+	if err := f.Seeds.Set(strings.Join(hosts, ",")); err != nil {
 		return fmt.Errorf("failed to set seeds: %w", err)
 	}
 
@@ -190,13 +196,13 @@ func (c *Cluster) applyAuthAndUser(f *flags.AerospikeFlags) error {
 	}
 
 	if c.Password != nil && *c.Password != "" {
-		if err := f.Password.Set(*c.Password); err != nil {
+		if err := secrets.SetLiteralPassword(&f.Password, *c.Password); err != nil {
 			return fmt.Errorf("failed to set password: %w", err)
 		}
 	}
 
 	if c.Auth != nil && *c.Auth != "" {
-		if err := f.AuthMode.Set(*c.Auth); err != nil {
+		if err := appflags.SetAuthMode(&f.AuthMode, *c.Auth); err != nil {
 			return fmt.Errorf("failed to set auth mode: %w", err)
 		}
 	}
@@ -224,7 +230,7 @@ func (c *Cluster) applyTLS(f *flags.AerospikeFlags) error {
 
 	// CA file
 	if c.TLS.CaFile != nil && *c.TLS.CaFile != "" {
-		if err := setCertFlag(&f.TLSRootCAFile, *c.TLS.CaFile); err != nil {
+		if err := secrets.SetCert(&f.TLSRootCAFile, *c.TLS.CaFile); err != nil {
 			return fmt.Errorf("failed to set tls root ca file: %w", err)
 		}
 	}
@@ -238,21 +244,21 @@ func (c *Cluster) applyTLS(f *flags.AerospikeFlags) error {
 
 	// Cert file
 	if c.TLS.CertFile != nil && *c.TLS.CertFile != "" {
-		if err := setCertFlag(&f.TLSCertFile, *c.TLS.CertFile); err != nil {
+		if err := secrets.SetCert(&f.TLSCertFile, *c.TLS.CertFile); err != nil {
 			return fmt.Errorf("failed to set tls cert file: %w", err)
 		}
 	}
 
 	// Key file
 	if c.TLS.KeyFile != nil && *c.TLS.KeyFile != "" {
-		if err := setCertFlag(&f.TLSKeyFile, *c.TLS.KeyFile); err != nil {
+		if err := secrets.SetCert(&f.TLSKeyFile, *c.TLS.KeyFile); err != nil {
 			return fmt.Errorf("failed to set tls key file: %w", err)
 		}
 	}
 
 	// Key password
 	if c.TLS.KeyFilePassword != nil && *c.TLS.KeyFilePassword != "" {
-		if err := f.TLSKeyFilePass.Set(*c.TLS.KeyFilePassword); err != nil {
+		if err := secrets.SetLiteralPassword(&f.TLSKeyFilePass, *c.TLS.KeyFilePassword); err != nil {
 			return fmt.Errorf("failed to set tls key file password: %w", err)
 		}
 	}
@@ -396,19 +402,6 @@ func defaultAwsS3Common() AwsS3Common {
 		EndpointOverride: new(models.DefaultS3Endpoint),
 		AccessKeyID:      new(models.DefaultS3AccessKeyID),
 		SecretAccessKey:  new(models.DefaultS3SecretAccessKey),
-	}
-}
-
-// secretableFields returns the string fields that may hold secret agent
-// references (secrets:resource:key).
-func (a *AwsS3Common) secretableFields() []*string {
-	if a == nil {
-		return nil
-	}
-
-	return []*string{
-		a.BucketName, a.Region, a.Profile,
-		a.EndpointOverride, a.AccessKeyID, a.SecretAccessKey,
 	}
 }
 
@@ -711,18 +704,6 @@ func (l *Local) ToModelLocal() *models.Local {
 	return &models.Local{
 		BufferSize: l.BufferSize,
 	}
-}
-
-// setCertFlag sets a CertFlag value. If the value contains PEM content
-// (e.g. resolved from a secret agent), it assigns the bytes directly.
-// Otherwise it delegates to CertFlag.Set() which reads from file.
-func setCertFlag(flag *flags.CertFlag, val string) error {
-	if strings.Contains(val, pemHeader) {
-		*flag = flags.CertFlag(val)
-		return nil
-	}
-
-	return flag.Set(val)
 }
 
 func derefInt(p *int) int {

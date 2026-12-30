@@ -17,11 +17,15 @@ package server
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/aerospike/absctl/internal/logging"
+	"github.com/aerospike/absctl/internal/models"
 	"github.com/aerospike/backup-go/pkg/asinfo"
 	infomodels "github.com/aerospike/backup-go/pkg/asinfo/models"
 	"github.com/aerospike/backup-go/pkg/server/lister"
@@ -29,6 +33,19 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+const (
+	// testRecsReadFailed is the number of records a complete job failed to read,
+	// testRecsReadFailedMsg how the error of the command names the backup, and
+	// testMissingRecordsWarn the start of the warning about them.
+	testRecsReadFailed     = 5
+	testRecsReadFailedMsg  = "backup-id " + testJobID
+	testMissingRecordsWarn = `level=WARN msg="` + msgMissingRecords + `"`
+)
+
+// testRecsReadFailedLog is how the warning about the records a job failed to read names
+// the backup and counts them.
+var testRecsReadFailedLog = fmt.Sprintf("backup-id=%s records-read-failed=%d", testJobID, testRecsReadFailed)
 
 // fakeMetadataGetter answers "not found" a given number of times before it either
 // returns the manifest or fails permanently.
@@ -57,33 +74,77 @@ func TestServiceReportBackupProgress(t *testing.T) {
 	t.Parallel()
 
 	const (
-		// logCompleteLine marks the completion line, which every path that announces a
-		// finished backup has to log with logBackupID among its attributes.
-		logCompleteLine = `msg="` + msgBackupComplete + `"`
-		logBackupID     = "backup-id=" + testJobID
+		// logReportLine marks the report line, which every path that announces a
+		// finished backup has to log with logJobBackupID among its attributes.
+		logReportLine = `msg="` + logBackupReport + `"`
 	)
 
 	md := servermodels.Metadata{BackupID: testJobID, Namespace: testNamespace}
 
+	// midBackup is a job seen in the middle of the backup, and logStartTime how the report
+	// gives its start, in the millisecond form slog writes times in.
+	midBackup := testStatus(infomodels.BackupStateIncrScanActive, 95)
+	logStartTime := "start-time=" + midBackup.StartTime.Format("2006-01-02T15:04:05.000Z07:00")
+
+	// completeWithFailedReads is a complete job that could not read some records, and
+	// drainingWithFailedReads and scanningWithFailedReads ones that had failed to read
+	// some before they vanished.
+	completeWithFailedReads := testFinishedStatus(infomodels.BackupStateComplete, 100)
+	completeWithFailedReads.RecsReadFailed = testRecsReadFailed
+	drainingWithFailedReads := testStatus(infomodels.BackupStateFinalDraining, 97)
+	drainingWithFailedReads.RecsReadFailed = testRecsReadFailed
+	scanningWithFailedReads := testStatus(infomodels.BackupStateBaseScanActive, 3)
+	scanningWithFailedReads.RecsReadFailed = testRecsReadFailed
+	// completeWithOneFailedRead is a complete job that could not read a single record.
+	completeWithOneFailedRead := testFinishedStatus(infomodels.BackupStateComplete, 100)
+	completeWithOneFailedRead.RecsReadFailed = 1
+
 	tests := []struct {
-		name        string
-		mode        progressMode
-		answers     []statusAnswer
-		metadata    *fakeMetadataGetter
-		wantErr     error
+		name     string
+		mode     progressMode
+		answers  []statusAnswer
+		metadata *fakeMetadataGetter
+		wantErr  error
+		// wantAlsoErr is another error the result must hold next to wantErr.
+		wantAlsoErr error
 		wantErrMsg  string
-		wantCalls   int
-		wantLogs    []string
-		notWantLogs []string
+		// wantIncomplete tells that the error is models.ErrIncomplete alone, which the
+		// process exits with a code of its own for.
+		wantIncomplete bool
+		wantCalls      int
+		wantLogs       []string
+		notWantLogs    []string
 	}{
 		{
-			// The cluster reports both ends of a finished job, so the completion line
-			// can say how long the backup took.
+			// The cluster reports both ends of a finished job, so the report can say
+			// exactly how long the backup took.
 			name:      "reports a completed backup with the time it took",
 			mode:      followJob,
 			answers:   []statusAnswer{{status: testFinishedStatus(infomodels.BackupStateComplete, 100)}},
 			wantCalls: 1,
-			wantLogs:  []string{msgBackupComplete, logDuration, logBackupEntry},
+			wantLogs:  []string{logBackupReport, logDuration},
+		},
+		{
+			// A node reports the job complete before its final flush.
+			name: "keeps watching a complete job until it has finished on every node",
+			mode: followJob,
+			answers: []statusAnswer{
+				{status: testStatus(infomodels.BackupStateComplete, 100)},
+				{status: testFinishedStatus(infomodels.BackupStateComplete, 100)},
+			},
+			wantCalls: 2,
+			wantLogs:  []string{logBackupReport, logDuration},
+		},
+		{
+			name: "fails on a complete job that then failed its final flush",
+			mode: followJob,
+			answers: []statusAnswer{
+				{status: testStatus(infomodels.BackupStateComplete, 100)},
+				{status: testFailedStatus(infomodels.BackupStateFailed)},
+			},
+			wantErr:     errBackupFailed,
+			wantCalls:   2,
+			notWantLogs: []string{logBackupReport},
 		},
 		{
 			// The cluster drops the job state right after finishing the backup. The job
@@ -99,7 +160,7 @@ func TestServiceReportBackupProgress(t *testing.T) {
 				{err: asinfo.ErrNotFound},
 			},
 			wantCalls: 6,
-			wantLogs:  []string{msgBackupComplete, logBackupEntry},
+			wantLogs:  []string{logBackupReport, logDurationKey},
 		},
 		{
 			// The status of a running job can be unavailable for a moment. Reporting
@@ -110,10 +171,10 @@ func TestServiceReportBackupProgress(t *testing.T) {
 				{status: testStatus(infomodels.BackupStateBaseScanActive, 3)},
 				{err: asinfo.ErrNotFound},
 				{status: testStatus(infomodels.BackupStateBaseScanActive, 47)},
-				{status: testStatus(infomodels.BackupStateComplete, 100)},
+				{status: testFinishedStatus(infomodels.BackupStateComplete, 100)},
 			},
 			wantCalls: 4,
-			wantLogs:  []string{msgBackupComplete, logBackupEntry},
+			wantLogs:  []string{logBackupReport},
 		},
 		{
 			// A scan that stops reporting for longer than the confirmations of a
@@ -127,23 +188,26 @@ func TestServiceReportBackupProgress(t *testing.T) {
 					repeatNotFound(vanishedJobConfirmations*3)...,
 				),
 				statusAnswer{status: testStatus(infomodels.BackupStateIncrScanActive, 95)},
-				statusAnswer{status: testStatus(infomodels.BackupStateComplete, 100)},
+				statusAnswer{status: testFinishedStatus(infomodels.BackupStateComplete, 100)},
 			),
 			wantCalls: vanishedJobConfirmations*3 + 3,
-			wantLogs:  []string{msgBackupComplete, logBackupEntry},
+			wantLogs:  []string{logBackupReport},
 		},
 		{
 			// The watch can be between polls while the job runs through its last stages.
 			// The manifest proves the backup finished even though the last state seen
-			// was not one a backup completes from.
+			// was not one a backup completes from. The job may have run on through the
+			// whole gap, so its duration is not known.
 			name: "reports a backup that finished between polls",
 			mode: followJob,
 			answers: append(
-				[]statusAnswer{{status: testStatus(infomodels.BackupStateIncrScanActive, 95)}},
+				[]statusAnswer{{status: midBackup}},
 				repeatNotFound(midBackupGapConfirmations)...,
 			),
 			wantCalls: midBackupGapConfirmations + 1,
-			wantLogs:  []string{msgBackupComplete, logBackupEntry},
+			// The start the cluster reported is known all the same.
+			wantLogs:    []string{logBackupReport, logStartTime},
+			notWantLogs: []string{logDurationKey},
 		},
 		{
 			// A job that stopped reporting in the middle of a backup and left no
@@ -157,7 +221,7 @@ func TestServiceReportBackupProgress(t *testing.T) {
 			metadata:    &fakeMetadataGetter{notFound: 10},
 			wantErr:     errBackupStatusLost,
 			wantCalls:   midBackupGapConfirmations + 1,
-			notWantLogs: []string{msgBackupComplete},
+			notWantLogs: []string{logBackupReport},
 		},
 		{
 			// A job the cluster does not report has no status to wait for: the lookup
@@ -170,7 +234,7 @@ func TestServiceReportBackupProgress(t *testing.T) {
 			wantErr:     errBackupNotFound,
 			wantErrMsg:  testJobID,
 			wantCalls:   1,
-			notWantLogs: []string{msgBackupComplete, logBackupEntry},
+			notWantLogs: []string{logBackupReport},
 		},
 		{
 			name:        "fails right away when the cluster does not report the job and watching is disabled",
@@ -178,7 +242,7 @@ func TestServiceReportBackupProgress(t *testing.T) {
 			answers:     repeatNotFound(1),
 			wantErr:     errBackupNotFound,
 			wantCalls:   1,
-			notWantLogs: []string{msgBackupComplete, logBackupEntry},
+			notWantLogs: []string{logBackupReport},
 		},
 		{
 			// The job "backup start" follows exists: the cluster answered with its id.
@@ -189,10 +253,10 @@ func TestServiceReportBackupProgress(t *testing.T) {
 			answers: append(
 				repeatNotFound(startedJobConfirmations-1),
 				statusAnswer{status: testStatus(infomodels.BackupStateBaseScanActive, 7)},
-				statusAnswer{status: testStatus(infomodels.BackupStateComplete, 100)},
+				statusAnswer{status: testFinishedStatus(infomodels.BackupStateComplete, 100)},
 			),
 			wantCalls: startedJobConfirmations + 1,
-			wantLogs:  []string{msgBackupComplete, logBackupEntry},
+			wantLogs:  []string{logBackupReport},
 		},
 		{
 			// The grace is bounded: a job that never turns up ends the command rather
@@ -203,7 +267,7 @@ func TestServiceReportBackupProgress(t *testing.T) {
 			wantErr:     errBackupNotFound,
 			wantErrMsg:  testJobID,
 			wantCalls:   startedJobConfirmations,
-			notWantLogs: []string{msgBackupComplete, logBackupEntry},
+			notWantLogs: []string{logBackupReport},
 		},
 		{
 			// A status the cluster answers with neither a state nor an error says as
@@ -226,7 +290,7 @@ func TestServiceReportBackupProgress(t *testing.T) {
 			metadata:    &fakeMetadataGetter{err: errBoom},
 			wantErr:     errBoom,
 			wantCalls:   midBackupGapConfirmations + 1,
-			notWantLogs: []string{msgBackupComplete},
+			notWantLogs: []string{logBackupReport},
 		},
 		{
 			// COMMITTING is the last stage before COMPLETE, so a job that stops
@@ -238,14 +302,108 @@ func TestServiceReportBackupProgress(t *testing.T) {
 				repeatNotFound(vanishedJobConfirmations)...,
 			),
 			wantCalls: vanishedJobConfirmations + 1,
-			wantLogs:  []string{msgBackupComplete, logBackupEntry},
+			wantLogs:  []string{logBackupReport},
+		},
+		{
+			// The backup is usable, so its report is printed, but the records the job
+			// could not read are missing from it: the command must not end as a success.
+			name:           "fails as incomplete on a complete backup that failed to read records",
+			mode:           followJob,
+			answers:        []statusAnswer{{status: completeWithFailedReads}},
+			wantErr:        models.ErrIncomplete,
+			wantErrMsg:     testRecsReadFailedMsg,
+			wantIncomplete: true,
+			wantCalls:      1,
+			wantLogs:       []string{logBackupReport, testMissingRecordsWarn, testRecsReadFailedLog},
+		},
+		{
+			// A single record the job failed to read is missing from the backup all the same.
+			name:           "fails as incomplete on a complete backup that failed to read one record",
+			mode:           followJob,
+			answers:        []statusAnswer{{status: completeWithOneFailedRead}},
+			wantErr:        models.ErrIncomplete,
+			wantIncomplete: true,
+			wantCalls:      1,
+			wantLogs:       []string{logBackupReport, testMissingRecordsWarn, "records-read-failed=1"},
+		},
+		{
+			name:           "fails as incomplete on a started backup that failed to read records",
+			mode:           followStartedJob,
+			answers:        []statusAnswer{{status: completeWithFailedReads}},
+			wantErr:        models.ErrIncomplete,
+			wantErrMsg:     testRecsReadFailedMsg,
+			wantIncomplete: true,
+			wantCalls:      1,
+			wantLogs:       []string{logBackupReport, testMissingRecordsWarn, testRecsReadFailedLog},
+		},
+		{
+			name:           "fails as incomplete when a single report finds failed reads",
+			mode:           reportOnce,
+			answers:        []statusAnswer{{status: completeWithFailedReads}},
+			wantErr:        models.ErrIncomplete,
+			wantErrMsg:     testRecsReadFailedMsg,
+			wantIncomplete: true,
+			wantCalls:      1,
+			wantLogs:       []string{logBackupReport, testMissingRecordsWarn, testRecsReadFailedLog},
+		},
+		{
+			// A report that cannot be printed is a failure of its own, which the missing
+			// records must not hide.
+			name:        "keeps a report failure of a complete backup that failed to read records",
+			mode:        followJob,
+			answers:     []statusAnswer{{status: completeWithFailedReads}},
+			metadata:    &fakeMetadataGetter{err: errBoom},
+			wantErr:     errBoom,
+			wantAlsoErr: models.ErrIncomplete,
+			wantCalls:   1,
+			wantLogs:    []string{testMissingRecordsWarn, testRecsReadFailedLog},
+		},
+		{
+			// The manifest holds no count, so the last status read is the only evidence of
+			// the failed reads. The counter only grows, so it proves records are missing.
+			name: "fails as incomplete on a job vanished on completion that failed to read records",
+			mode: followJob,
+			answers: append(
+				[]statusAnswer{{status: drainingWithFailedReads}},
+				repeatNotFound(vanishedJobConfirmations)...,
+			),
+			wantErr:        models.ErrIncomplete,
+			wantErrMsg:     testRecsReadFailedMsg,
+			wantIncomplete: true,
+			wantCalls:      vanishedJobConfirmations + 1,
+			wantLogs:       []string{logBackupReport, testMissingRecordsWarn, testRecsReadFailedLog},
+		},
+		{
+			name: "fails as incomplete on a job vanished mid-backup that failed to read records",
+			mode: followJob,
+			answers: append(
+				[]statusAnswer{{status: scanningWithFailedReads}},
+				repeatNotFound(midBackupGapConfirmations)...,
+			),
+			wantErr:        models.ErrIncomplete,
+			wantErrMsg:     testRecsReadFailedMsg,
+			wantIncomplete: true,
+			wantCalls:      midBackupGapConfirmations + 1,
+			wantLogs:       []string{logBackupReport, testMissingRecordsWarn, testRecsReadFailedLog},
 		},
 		{
 			name:      "fails on a failed backup",
 			mode:      followJob,
-			answers:   []statusAnswer{{status: testStatus(infomodels.BackupStateFailed, 42)}},
+			answers:   []statusAnswer{{status: testFinishedStatus(infomodels.BackupStateFailed, 42)}},
 			wantErr:   errBackupFailed,
 			wantCalls: 1,
+		},
+		{
+			// The cluster aborts a job that failed on a node, and the job has not
+			// finished until it does.
+			name: "keeps watching a failed job until the cluster aborts it",
+			mode: followJob,
+			answers: []statusAnswer{
+				{status: testStatus(infomodels.BackupStateFailed, 42)},
+				{status: testFinishedStatus(infomodels.BackupStateAborted, 42)},
+			},
+			wantErr:   errBackupAborted,
+			wantCalls: 2,
 		},
 		{
 			// The reason is the only thing that says why the job died, so it belongs in
@@ -265,7 +423,7 @@ func TestServiceReportBackupProgress(t *testing.T) {
 			answers:     []statusAnswer{{status: testFinishedStatus(infomodels.BackupStateAborted, 42)}},
 			wantErr:     errBackupAborted,
 			wantCalls:   1,
-			notWantLogs: []string{msgBackupComplete},
+			notWantLogs: []string{logBackupReport},
 		},
 		{
 			// ABORTING is not terminal: the job is still winding down, and the watch has
@@ -292,7 +450,16 @@ func TestServiceReportBackupProgress(t *testing.T) {
 			answers:     []statusAnswer{{status: testStatus(infomodels.BackupStateBaseScanActive, 5)}},
 			wantCalls:   1,
 			wantLogs:    []string{msgBackupProgress},
-			notWantLogs: []string{msgBackupComplete, logBackupEntry},
+			notWantLogs: []string{logBackupReport},
+		},
+		{
+			// A failed job that has not finished has no outcome to report yet.
+			name:        "prints a failed job that has not finished once without an error",
+			mode:        reportOnce,
+			answers:     []statusAnswer{{status: testStatus(infomodels.BackupStateFailed, 42)}},
+			wantCalls:   1,
+			wantLogs:    []string{msgBackupProgress},
+			notWantLogs: []string{logBackupReport},
 		},
 	}
 
@@ -318,9 +485,15 @@ func TestServiceReportBackupProgress(t *testing.T) {
 				require.ErrorIs(t, err, tt.wantErr)
 			}
 
+			if tt.wantAlsoErr != nil {
+				require.ErrorIs(t, err, tt.wantAlsoErr)
+			}
+
 			if tt.wantErrMsg != "" {
 				require.ErrorContains(t, err, tt.wantErrMsg)
 			}
+
+			assert.Equal(t, tt.wantIncomplete, models.IsIncomplete(err))
 
 			assert.Equal(t, tt.wantCalls, status.calls)
 
@@ -332,9 +505,17 @@ func TestServiceReportBackupProgress(t *testing.T) {
 				assert.NotContains(t, buf.String(), notWant)
 			}
 
+			// The records the job failed to read are reported after the backup report.
+			report := strings.Index(buf.String(), logBackupReport)
+			warning := strings.Index(buf.String(), testMissingRecordsWarn)
+
+			if report >= 0 && warning >= 0 {
+				assert.Less(t, report, warning)
+			}
+
 			for line := range strings.Lines(buf.String()) {
-				if strings.Contains(line, logCompleteLine) {
-					assert.Contains(t, line, logBackupID)
+				if strings.Contains(line, logReportLine) {
+					assert.Contains(t, line, logJobBackupID)
 				}
 			}
 		})
@@ -569,7 +750,7 @@ func TestProgressPrinterPrint(t *testing.T) {
 			},
 			wantLogs: []string{
 				msgBackupProgress,
-				"backup-id=" + testJobID,
+				logJobBackupID,
 				"pct=50",
 				"rec/s=0",
 				"remaining=1h0m0s",
@@ -651,47 +832,34 @@ func TestProgressPrinterPrint(t *testing.T) {
 	}
 }
 
-func TestServiceLogBackupComplete(t *testing.T) {
+func TestFinishedJobTimes(t *testing.T) {
 	t.Parallel()
 
-	const (
-		fallbackReason  = "change stream lost"
-		logConsistency  = "consistency="
-		logFallbackAttr = "fallback-reason="
-	)
+	start := time.Date(2026, 9, 22, 10, 0, 0, 0, time.UTC)
+	reported := start.Add(time.Minute)
+	detected := start.Add(2 * time.Minute)
 
 	tests := []struct {
-		name        string
-		status      *infomodels.ResponseBackupState
-		wantLogs    []string
-		notWantLogs []string
+		name         string
+		giveReported time.Time
+		giveDetected time.Time
+		want         logging.JobTimes
 	}{
 		{
-			name: "strict backup names its consistency",
-			status: &infomodels.ResponseBackupState{
-				JobID:               testJobID,
-				AchievedConsistency: infomodels.ConsistencyStrict,
-			},
-			wantLogs:    []string{msgBackupComplete, logConsistency + string(infomodels.ConsistencyStrict)},
-			notWantLogs: []string{logFallbackAttr},
+			// The finish time the cluster reported wins over any the watch detected.
+			name:         "finish time reported by the cluster",
+			giveReported: reported,
+			giveDetected: detected,
+			want:         logging.JobTimes{Start: start, Finish: reported},
 		},
 		{
-			name: "best-effort backup that fell back to fuzzy says why",
-			status: &infomodels.ResponseBackupState{
-				JobID:               testJobID,
-				AchievedConsistency: infomodels.ConsistencyFuzzy,
-				FallbackReason:      fallbackReason,
-			},
-			wantLogs: []string{
-				logConsistency + string(infomodels.ConsistencyFuzzy),
-				logFallbackAttr + `"` + fallbackReason + `"`,
-			},
+			name:         "finish time detected by the watch",
+			giveDetected: detected,
+			want:         logging.JobTimes{Start: start, Finish: detected, FinishEstimated: true},
 		},
 		{
-			name:        "backup with no consistency reported",
-			status:      &infomodels.ResponseBackupState{JobID: testJobID},
-			wantLogs:    []string{msgBackupComplete},
-			notWantLogs: []string{logConsistency, logFallbackAttr},
+			name: "finish time not known",
+			want: logging.JobTimes{Start: start},
 		},
 	}
 
@@ -699,17 +867,198 @@ func TestServiceLogBackupComplete(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			got := finishedJobTimes(start, tt.giveReported, tt.giveDetected)
+
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestDetectedEnd(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 9, 22, 10, 10, 0, 0, time.UTC)
+	gapSince := now.Add(-4 * time.Minute)
+
+	tests := []struct {
+		name           string
+		giveGapSince   time.Time
+		giveSawRunning bool
+		want           time.Time
+	}{
+		{
+			// The job ended between the lookup that saw it running and this one.
+			name:           "read terminal right after running",
+			giveSawRunning: true,
+			want:           now,
+		},
+		{
+			// A job read terminal at the first look may have ended hours ago.
+			name: "never seen running",
+		},
+		{
+			// A job read again after a gap ended at any time in it.
+			name:           "after a gap",
+			giveGapSince:   gapSince,
+			giveSawRunning: true,
+		},
+		{
+			name:         "after a gap, never seen running",
+			giveGapSince: gapSince,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := detectedEnd(now, tt.giveGapSince, tt.giveSawRunning)
+
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestServiceBackupDurationEstimate pins down which moment the duration of a backup is
+// measured up to when the cluster did not report its finish time. The clock is the fake
+// one of a synctest bubble, so the moments are exact.
+func TestServiceBackupDurationEstimate(t *testing.T) {
+	t.Parallel()
+
+	// retryDelay stands for the retries the info client makes before it reports a job
+	// as missing, which the estimate must not count.
+	const retryDelay = 3 * time.Second
+
+	miss := statusAnswer{err: asinfo.ErrNotFound, delay: retryDelay}
+	misses := func(n int) []statusAnswer {
+		answers := make([]statusAnswer, n)
+		for i := range answers {
+			answers[i] = miss
+		}
+
+		return answers
+	}
+
+	tests := []struct {
+		name    string
+		answers func() []statusAnswer
+		// wantFinishCall is the lookup the duration is measured up to the start of.
+		wantFinishCall int
+	}{
+		{
+			// The job was gone by the time the first lookup that missed it started.
+			name: "job that left the status",
+			answers: func() []statusAnswer {
+				return append([]statusAnswer{{status: testStatus(infomodels.BackupStateFinalDraining, 97)}},
+					misses(vanishedJobConfirmations)...)
+			},
+			wantFinishCall: 1,
+		},
+		{
+			// A gap the job came back from says nothing of its end: the misses are
+			// counted, and the first one taken, from the last gap only.
+			name: "job that left the status after a transient gap",
+			answers: func() []statusAnswer {
+				draining := statusAnswer{status: testStatus(infomodels.BackupStateFinalDraining, 97)}
+
+				return append([]statusAnswer{draining, miss, draining},
+					misses(vanishedJobConfirmations)...)
+			},
+			wantFinishCall: 3,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				svc, buf := newTestService(t)
+				svc.vanishedPollInterval = retryDelay
+
+				answers := tt.answers()
+				status := &fakeInfoClient{answers: answers}
+				metadata := &fakeMetadataGetter{md: servermodels.Metadata{BackupID: testJobID}}
+
+				require.NoError(t, svc.reportBackupProgress(t.Context(), status, metadata, testJobID, followJob))
+				require.Contains(t, buf.String(), logBackupReport)
+
+				require.Greater(t, len(status.callTimes), tt.wantFinishCall)
+
+				finish := status.callTimes[tt.wantFinishCall]
+				want := finish.Sub(answers[0].status.StartTime).Round(time.Second)
+
+				assert.Contains(t, buf.String(), logDurationKey+want.String())
+			})
+		})
+	}
+}
+
+// TestServiceReportsAsText pins down that each report is printed as text when its own
+// command does not log as JSON, whatever the configuration of the other command says, and
+// that the text report marks an estimated duration as approximate.
+//
+// The test is not parallel: it replaces the writer the text reports go to, which the
+// logging package keeps for the whole process.
+func TestServiceReportsAsText(t *testing.T) {
+	const (
+		headerBackup   = "Backup report"
+		headerRestore  = "Restore report"
+		approxDuration = "~1m0s"
+	)
+
+	start := time.Date(2026, 9, 22, 10, 0, 0, 0, time.UTC)
+	times := logging.JobTimes{Start: start, Finish: start.Add(testBackupDuration), FinishEstimated: true}
+
+	tests := []struct {
+		name string
+		// giveBackupJSON and giveRestoreJSON are the --log-json of the two commands,
+		// set apart so that a report that reads the other command's is caught.
+		giveBackupJSON  bool
+		giveRestoreJSON bool
+		report          func(svc *Service)
+		wantHeader      string
+		wantLogMsg      string
+	}{
+		{
+			name:            "backup report",
+			giveRestoreJSON: true,
+			report: func(svc *Service) {
+				svc.reportBackup(&servermodels.Metadata{BackupID: testJobID, Namespace: testNamespace}, times)
+			},
+			wantHeader: headerBackup,
+			wantLogMsg: logBackupReport,
+		},
+		{
+			name:           "restore report",
+			giveBackupJSON: true,
+			report: func(svc *Service) {
+				status := testFuzzyStatus(infomodels.RestoreStateComplete)
+				svc.reportRestore(testNamespace, testJobID, status, times, nil)
+			},
+			wantHeader: headerRestore,
+			wantLogMsg: logRestoreReport,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := &bytes.Buffer{}
+			prev := logging.SetOutWriter(out)
+
+			t.Cleanup(func() {
+				logging.SetOutWriter(prev)
+			})
+
 			svc, buf := newTestService(t)
+			svc.backupCfg.App.LogJSON = tt.giveBackupJSON
+			svc.restoreCfg.App = &models.App{LogJSON: tt.giveRestoreJSON}
 
-			svc.logBackupComplete(tt.status)
+			tt.report(svc)
 
-			for _, want := range tt.wantLogs {
-				assert.Contains(t, buf.String(), want)
-			}
-
-			for _, notWant := range tt.notWantLogs {
-				assert.NotContains(t, buf.String(), notWant)
-			}
+			assert.Contains(t, out.String(), tt.wantHeader)
+			assert.Contains(t, out.String(), approxDuration)
+			assert.NotContains(t, buf.String(), tt.wantLogMsg)
 		})
 	}
 }

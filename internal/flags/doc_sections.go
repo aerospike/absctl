@@ -29,7 +29,17 @@ const (
 	SectionTextUsageBackupStart = "\nUsage:\n  absctl snapshot-backup start [flags]"
 	SectionTextUsageBackupList  = "\nUsage:\n  absctl snapshot-backup list [flags]"
 	SectionTextUsageValidate    = "\nUsage:\n  absctl snapshot-backup validate [flags]" +
-		"\n\nValidation is done by the absctl tool; nothing is sent to the server."
+		"\n\nValidation is done by the absctl tool; nothing is sent to the server." +
+		"\n\nEvery checked segment is compared against the size and checksum its manifest records." +
+		"\nWith --parse-segments every checked segment is also parsed record by record and its" +
+		"\nrecords are counted, which costs more CPU and memory; without it, records are counted" +
+		"\nfrom the manifests only." +
+		"\n\nIssues found are written to the issues file (--issues-file), one JSON object per line. The file is" +
+		"\ncreated only when an issue is found." +
+		"\n\nRecord counts, from the manifests and from parsed segments, are not the number of" +
+		"\nrecords a restore writes: they add up the base round, the incremental round and the" +
+		"\nchange stream, which save the same record more than once, and a restore keeps one" +
+		"\ncopy of each."
 	SectionTextUsageBackupAbort     = "\nUsage:\n  absctl snapshot-backup abort [flags]"
 	SectionTextUsageBackupProgress  = "\nUsage:\n  absctl snapshot-backup progress [flags]"
 	SectionTextUsageRestoreProgress = "\nUsage:\n  absctl snapshot-restore progress [flags]"
@@ -39,36 +49,6 @@ const (
 	SectionTextUsageRestoreClear    = "\nUsage:\n  absctl snapshot-restore clear-storage [flags]"
 
 	SectionAvailableCommands = "\nAvailable Commands:"
-
-	SectionTextSecretAgentBackup = "\nSecret Agent Flags:\n" +
-		"Options pertaining to the Aerospike Secret Agent.\n" +
-		"See documentation here: https://aerospike.com/docs/tools/secret-agent.\n" +
-		"Both backup and restore commands support getting all the cloud configuration parameters\n" +
-		"from the Aerospike Secret Agent.\n" +
-		"To use a secret as an option, use this format: 'secrets:<resource_name>:<secret_name>' \n" +
-		"Example: absctl backup --azure-account-name secret:resource1:azaccount"
-	SectionTextSecretAgentRestore = "\nSecret Agent Flags:\n" +
-		"Options pertaining to the Aerospike Secret Agent.\n" +
-		"See documentation here: https://aerospike.com/docs/tools/secret-agent.\n" +
-		"Both backup and restore commands support getting all the cloud configuration parameters\n" +
-		"from the Aerospike Secret Agent.\n" +
-		"To use a secret as an option, use this format: 'secrets:<resource_name>:<secret_name>' \n" +
-		"Example: absctl restore --azure-account-name secret:resource1:azaccount"
-
-	SectionTextSecretAgentSnapshotBackup = "\nSecret Agent Flags:\n" +
-		"Options pertaining to the Aerospike Secret Agent.\n" +
-		"See documentation here: https://aerospike.com/docs/tools/secret-agent.\n" +
-		"Both backup and restore commands support getting all the cloud configuration parameters\n" +
-		"from the Aerospike Secret Agent.\n" +
-		"To use a secret as an option, use this format: 'secrets:<resource_name>:<secret_name>' \n" +
-		"Example: absctl snapshot-backup --azure-account-name secret:resource1:azaccount"
-	SectionTextSecretAgentSnapshotRestore = "\nSecret Agent Flags:\n" +
-		"Options pertaining to the Aerospike Secret Agent.\n" +
-		"See documentation here: https://aerospike.com/docs/tools/secret-agent.\n" +
-		"Both backup and restore commands support getting all the cloud configuration parameters\n" +
-		"from the Aerospike Secret Agent.\n" +
-		"To use a secret as an option, use this format: 'secrets:<resource_name>:<secret_name>' \n" +
-		"Example: absctl snapshot-restore --azure-account-name secret:resource1:azaccount"
 
 	SectionTextBackup  = "\nBackup Flags:"
 	SectionTextRestore = "\nRestore Flags:"
@@ -82,18 +62,17 @@ const (
 	SectionTextAWS   = "\nAWS Storage Flags:\n" +
 		"For S3, the storage bucket name must be set with the --s3-bucket-name flag.\n" +
 		"--directory path will only contain the folder name.\n" +
-		"--s3-endpoint-override is used for MinIO storage instead of AWS.\n" +
-		"Any AWS parameter can be retrieved from Secret Agent."
+		"--s3-endpoint-override is used for MinIO storage instead of AWS."
 	SectionTextGCP = "\nGCP Storage Flags:\n" +
 		"For GCP storage, the bucket name must be set with --gcp-bucket-name flag.\n" +
 		"--directory path will only contain the folder name.\n" +
-		"The flag --gcp-endpoint-override  is optional, and is used for tests or any other GCP emulator.\n" +
-		"Any GCP parameter can be retrieved from Secret Agent."
+		"The flag --gcp-endpoint-override  is optional, and is used for tests or any other GCP emulator."
 	SectionTextAzure = "\nAzure Storage Flags:\n" +
 		"For Azure storage, the container name must be set with --azure-container-name flag.\n" +
 		"--directory path will only contain folder name.\n" +
 		"The flag --azure-endpoint is also mandatory, as each storage account has different service address.\n" +
 		"For authentication, use --azure-account-name and --azure-account-key, or \n" +
 		"--azure-tenant-id, --azure-client-id and --azure-client-secret.\n" +
-		"Any Azure parameter can be retrieved from Secret Agent."
+		"The log shows --azure-endpoint without its user information and query, but an error of the\n" +
+		"storage client can quote the whole URL."
 )

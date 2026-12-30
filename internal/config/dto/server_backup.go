@@ -55,18 +55,11 @@ func DefaultServerBackup() *ServerBackup {
 	}
 }
 
-// LoadSecrets resolves any secrets: prefixed values in the ServerBackup DTO
-// using the configured secret agent. Must be called before DTO-to-model conversion
-// so that CertFlag.Set() receives file paths or raw content, not secret references.
+// LoadSecrets resolves the Secret Agent references (secrets:resource:key) of the
+// ServerBackup DTO. Must be called before DTO-to-model conversion. A reference with no
+// Secret Agent configured is an error.
 func (b *ServerBackup) LoadSecrets(ctx context.Context) error {
-	saCfg := b.SecretAgent.ToModelSecretAgent().Config()
-	if saCfg == nil {
-		return nil
-	}
-
-	fields := collectServerSecretableFields(&b.Cluster, &b.Aws.S3.AwsS3Common)
-
-	return resolveSecretFields(ctx, saCfg, fields...)
+	return loadSecrets(ctx, &b.SecretAgent, &b.Cluster, b)
 }
 
 // ServerBackupConfig maps the "backup" section, used by "snapshot-backup start".
@@ -160,16 +153,20 @@ func (b *ServerBackup) ToModelServerBackupList() *models.ServerBackupList {
 // ServerBackupValidateConfig maps the "validate" section, used by
 // "snapshot-backup validate".
 type ServerBackupValidateConfig struct {
-	JobID      *string `yaml:"backup-id"`
-	Path       *string `yaml:"path"`
-	SampleSize *int    `yaml:"sample-size"`
+	JobID         *string `yaml:"backup-id"`
+	Path          *string `yaml:"path"`
+	SampleSize    *int    `yaml:"sample-size"`
+	ParseSegments *bool   `yaml:"parse-segments"`
+	IssuesFile    *string `yaml:"issues-file"`
 }
 
 func defaultServerBackupValidateConfig() ServerBackupValidateConfig {
 	return ServerBackupValidateConfig{
-		JobID:      new(models.DefaultServerBackupJobID),
-		Path:       new(models.DefaultServerBackupPath),
-		SampleSize: new(models.DefaultServerBackupValidateSampleSize),
+		JobID:         new(models.DefaultServerBackupJobID),
+		Path:          new(models.DefaultServerBackupPath),
+		SampleSize:    new(models.DefaultServerBackupValidateSampleSize),
+		ParseSegments: new(models.DefaultServerBackupValidateParseSegments),
+		IssuesFile:    new(models.DefaultServerBackupValidateIssuesFile),
 	}
 }
 
@@ -180,9 +177,11 @@ func (b *ServerBackup) ToModelServerBackupValidate() *models.ServerBackupValidat
 	}
 
 	return &models.ServerBackupValidate{
-		JobID:      derefString(b.Validate.JobID),
-		Path:       derefString(b.Validate.Path),
-		SampleSize: derefInt(b.Validate.SampleSize),
+		JobID:         derefString(b.Validate.JobID),
+		Path:          derefString(b.Validate.Path),
+		SampleSize:    derefInt(b.Validate.SampleSize),
+		ParseSegments: derefBool(b.Validate.ParseSegments),
+		IssuesFile:    derefString(b.Validate.IssuesFile),
 	}
 }
 

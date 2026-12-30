@@ -207,14 +207,13 @@ func TestServerRestoreToModelsNil(t *testing.T) {
 	assert.Nil(t, restore.ToModelServerRestoreClearStorage())
 }
 
-func TestServerRestoreToModelsNullFallsBackToDefaults(t *testing.T) {
+// TestServerRestoreToModelsDefaults checks the model of the default "restore"
+// section. A key set to null in the YAML file keeps these defaults, see
+// FillDefaults and TestDecodeServiceConfig_NullKeysKeepDefaults.
+func TestServerRestoreToModelsDefaults(t *testing.T) {
 	t.Parallel()
 
-	restore := DefaultServerRestore()
-	restore.Restore.ParallelWriters = nil
-	restore.Restore.ParallelDownloadThreads = nil
-
-	start := restore.ToModelServerRestore()
+	start := DefaultServerRestore().ToModelServerRestore()
 	require.NotNil(t, start)
 	assert.Equal(t, models.DefaultServerRestoreParallelWriters, start.ParallelWriters)
 	assert.Equal(t, models.DefaultServerRestoreParallelDownloadThreads, start.ParallelDownloadThreads)
@@ -227,17 +226,6 @@ func TestServerRestoreToModelsNullFallsBackToDefaults(t *testing.T) {
 	assert.Nil(t, start.RetryMaxAttempts)
 	assert.Nil(t, start.IgnoreRecordError)
 	assert.Nil(t, start.ApplyMetadataLast)
-}
-
-func TestServerRestoreLoadSecretsNoAgent(t *testing.T) {
-	t.Parallel()
-
-	restore := DefaultServerRestore()
-	reference := "secrets:resource:key"
-	restore.Cluster.Password = &reference
-
-	require.NoError(t, restore.LoadSecrets(t.Context()))
-	assert.Equal(t, "secrets:resource:key", derefString(restore.Cluster.Password))
 }
 
 func TestSnapshotRestoreS3ToModelSnapshotS3(t *testing.T) {

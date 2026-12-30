@@ -39,7 +39,7 @@ func SetOutWriter(w io.Writer) io.Writer {
 	return old
 }
 
-// printToOutWriter prints the string to the configured output writer (stdout by default).
+// printToOutWriter prints the string to the configured output writer (stderr by default).
 func printToOutWriter(s string) {
 	_, _ = fmt.Fprintln(outWriter, s)
 }
