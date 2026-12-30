@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Released version to smoke-test (e.g. v1.3.0)
+        description: Released version to smoke-test (e.g. vX.Y.Z)
         required: true
         type: string
 

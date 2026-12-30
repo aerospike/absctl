@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version to publish (must match a release bundle already promoted to PROD, e.g. v1.2.0)
+        description: Release version to publish (must match a release bundle already promoted to PROD, e.g. vX.Y.Z)
         required: true
         type: string
 
@@ -79,7 +79,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${BUNDLE_VERSION}" ]; then
-            echo "::error::version input is required (e.g. v1.2.0)."
+            echo "::error::version input is required (e.g. vX.Y.Z)."
             exit 1
           fi
 
